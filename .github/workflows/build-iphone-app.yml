@@ -1,4 +1,4 @@
-name: Tao IPA SE v9.101 build180 - sua AMS cuon 4 va don vi say
+name: Tao IPA SE v9.102 build181 - khoi phuc chu app cuc bo
 
 on:
   workflow_dispatch:
@@ -51,6 +51,17 @@ jobs:
 
       - name: Cai XcodeGen
         run: brew install xcodegen
+
+      - name: Kiem tra khoi phuc cau hinh voi du lieu gia, khong co bi mat
+        run: |
+          set -euo pipefail
+          ! find iphone_red_camera_test -name SEOwnerRecovery.json | grep -q .
+          swiftc -O \
+            iphone_red_camera_test/ios/RedCameraTest/RedCameraTest/BambuPrinterProfile.swift \
+            iphone_red_camera_test/ios/RedCameraTest/RedCameraTest/SEOwnerRecovery.swift \
+            iphone_red_camera_test/tests/OwnerRecoveryRegression/main.swift \
+            -o "$RUNNER_TEMP/owner-recovery-regression"
+          "$RUNNER_TEMP/owner-recovery-regression"
 
       - name: Kiem tra lenh va phan hoi MQTT khong ket noi may in
         run: |
@@ -343,19 +354,19 @@ jobs:
           test -f "$APP_PATH/en.lproj/Localizable.strings"
           test -f "$APP_PATH/vi.lproj/Localizable.strings"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PATH/Info.plist")" = "SE"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")" = "9.101"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist")" = "180"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")" = "9.102"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist")" = "181"
           rm -rf "$RUNNER_TEMP/Payload"
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/Payload/"
           cd "$RUNNER_TEMP"
-          ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/SE-v9.101-build180-unsigned.ipa"
+          ditto -c -k --sequesterRsrc --keepParent Payload "$GITHUB_WORKSPACE/SE-v9.102-build181-unsigned.ipa"
 
       - name: Tai IPA
         uses: actions/upload-artifact@v7
         with:
-          name: SE-v9.101-build180-unsigned-ipa
-          path: SE-v9.101-build180-unsigned.ipa
+          name: SE-v9.102-build181-unsigned-ipa
+          path: SE-v9.102-build181-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
 
@@ -395,7 +406,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: SE-v9.101-build180-interface-check
+          name: SE-v9.102-build181-interface-check
           path: ${{ runner.temp }}/interface-check/
           if-no-files-found: warn
           retention-days: 7
