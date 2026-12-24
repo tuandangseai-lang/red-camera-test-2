@@ -1,0 +1,583 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { QuizView, Submission, Feedback } from "./shared.ts";
+import { sample } from "./library.ts";
+import { roles, standard, type Game, type Config, type Item } from "./bank.ts";
+import type { Card } from "./questions.ts";
+import { challenges } from "./boss-questions.ts";
+import { defaults, bounds, type Rules, type Battle } from "./shared.ts";
+import type { ReviewRun } from "./report-types.ts";
+type Quiz = Pick<
+  QuizView,
+  "station" | "index" | "step" | "revision" | "end" | "expired" | "shown"
+> & {
+  minutes: number[];
+  bank: Item[][];
+  config: Config;
+  battles: Battle[];
+  answers: Record<string, Submission>[];
+  reviews?: ReviewRun[];
+  reviewActive?: boolean;
+  rounds?: Record<
+    string,
+    {
+      openedAt?: number;
+      publishedAt?: number;
+      lengths?: Record<string, number>;
+    }
+  >;
+};
+type Action = {
+  target?: number;
+  seconds?: number;
+  rules?: Rules;
+  op: string;
+  revision: number;
+  id: string;
+  correct: boolean;
+  field: keyof Feedback;
+  value: string;
+};
+const fields: (keyof Feedback)[] = ["answer", "explanation", "focus"];
+const personal = (q: Quiz, i = q.station) =>
+  q.bank[i].findIndex((c) => c.role === "boss");
+function ordinal(q: Quiz, index = q.index) {
+  const isBoss = index >= personal(q);
+  return q.bank.reduce(
+    (sum, cards, i) => {
+      const n = personal(q, i);
+      return (
+        sum +
+        (isBoss
+          ? n + (i < q.station ? cards.length - n : 0)
+          : i < q.station
+            ? n
+            : 0)
+      );
+    },
+    isBoss ? index - personal(q) : index,
+  );
+}
+function targetAt(q: Quiz, key: number) {
+  for (let station = 0; station < 3; station++)
+    for (let index = 0; index < q.bank[station].length; index++) {
+      if (ordinal({ ...q, station }, index) === key) return { station, index };
+    }
+}
+function validRules(r: Rules) {
+  return (Object.keys(bounds) as (keyof Rules)[]).every(
+    (k) =>
+      Number.isInteger(r[k]) && r[k] >= bounds[k][0] && r[k] <= bounds[k][1],
+  );
+}
+const answers = (q: Quiz) => q.answers[ordinal(q)];
+const pending = (q: Quiz) =>
+  Object.values(answers(q)).filter((a) => a.correct === null).length;
+const eligible = (q: Quiz, id: string) =>
+  q.bank[q.station].some(
+    (c, i) => c.role === "common" && !q.answers[ordinal(q, i)][id]?.correct,
+  );
+function grade(card: Card, value: string) {
+  if (card.kind === "essay") return null;
+  if (card.kind === "number")
+    return (
+      /^[+-]?\d+(?:[.,]\d+)?$/.test(value) &&
+      Number(value.replace(",", ".")) === Number(card.answer)
+    );
+  if (card.accepted?.length)
+    return (
+      value === card.answer ||
+      card.accepted.includes(value.toLocaleLowerCase("vi").replace(/\s+/g, " "))
+    );
+  return value === card.answer;
+}
+export function view(q: Quiz, role: string, id: string): QuizView {
+  if (q.reviewActive && q.reviews?.length) {
+    const run = q.reviews.at(-1)!;
+    const card = q.bank[run.station][run.index],
+      mine = run.answers[id],
+      host = role === "host",
+      result = run.step === "result";
+    const v: QuizView = {
+      reviewing: true,
+      station: run.station,
+      index: run.index,
+      step: run.step,
+      revision: q.revision,
+      now: Date.now(),
+      end: run.end,
+      duration: run.seconds * 1000,
+      expired: run.expired,
+      shown: run.shown,
+      personal: personal(q, run.station),
+      total: q.bank[run.station].length,
+      recovery: false,
+      topic: "Củng cố · Không đổi điểm",
+      question: {
+        kind: card.kind,
+        text: card.text,
+        options: card.options,
+        image: card.image,
+        alt: card.alt,
+      },
+      count: Object.keys(run.answers).length,
+      pending: host
+        ? Object.values(run.answers).filter((a) => a.correct === null).length
+        : 0,
+    };
+    if (host) {
+      v.feedback = {
+        answer: card.answer,
+        explanation: card.explanation,
+        focus: card.focus,
+      };
+      if (run.step !== "open") v.papers = run.answers;
+    } else if (result) {
+      v.feedback = {};
+      for (const key of run.shown) v.feedback[key] = card[key];
+    }
+    if (role === "player" && mine)
+      v.mine = result ? mine : { value: mine.value };
+    return v;
+  }
+  const a = answers(q),
+    host = role === "host",
+    result = q.step === "result",
+    mine = a[id];
+  const item = q.bank[q.station][q.index],
+    roleKey = item.role;
+  const pair = roleKey === "boss" ? null : q.config.points[roleKey];
+  const v: QuizView = {
+    total: q.bank[q.station].length,
+    personal: personal(q),
+    recovery: roleKey === "recovery",
+    topic:
+      roles[roleKey] +
+      (pair ? " · +" + pair[0] + (pair[1] ? " / −" + pair[1] : "") : ""),
+    suggested: host ? item.seconds : undefined,
+    step: q.step,
+    station: q.station,
+    index: q.index,
+    revision: q.revision,
+    end: q.end,
+    expired: q.expired,
+    now: Date.now(),
+    duration: q.minutes[q.station] * 60000,
+    count: Object.keys(a).length,
+    pending: host ? pending(q) : 0,
+    shown: q.shown,
+  };
+  if (q.step === "done") v.wins = q.battles.filter((b) => b.hp === 0).length;
+  else if (q.index >= v.personal || q.step === "boss") {
+    const rules = q.config.boss[q.station];
+    v.battle = q.battles[q.station] ?? { rules, hp: rules.hp };
+    v.duration = v.battle.rules.seconds * 1000;
+  }
+  if (["open", "locked", "result"].includes(q.step)) {
+    const card = q.bank[q.station][q.index];
+    const { kind, text, image, alt, options } = card;
+    v.question = { kind, text, image, alt, options };
+    if (host) {
+      v.feedback = {
+        answer: card.answer,
+        explanation: card.explanation,
+        focus: card.focus,
+      };
+      if (q.step !== "open") v.papers = a;
+    } else if (result) {
+      v.feedback = {};
+      for (const key of q.shown) v.feedback[key] = card[key];
+    }
+    if (role === "player") {
+      if (mine) v.mine = result ? mine : { value: mine.value };
+      if (v.recovery) v.eligible = eligible(q, id);
+    }
+  }
+  return v;
+}
+export function quizzes(db: DatabaseSync) {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS quizzes(code TEXT PRIMARY KEY REFERENCES rooms(code) ON DELETE CASCADE, data TEXT, deadline INTEGER)",
+  );
+  function read(code: string) {
+    const row = db.prepare("SELECT data FROM quizzes WHERE code=?").get(code);
+    if (!row) return;
+    const q = JSON.parse(String(row.data)) as Quiz;
+    if (!q.battles) {
+      q.battles = [];
+      q.bank = q.bank.map((cards, i) => [...cards, ...challenges[i]] as Item[]);
+      q.answers.push(...Array.from({ length: 9 }, () => ({})));
+    }
+    if (!q.config) {
+      q.config = standard();
+      q.bank.forEach((set) =>
+        set.forEach(
+          (c, i) =>
+            (c.role =
+              i < 3
+                ? "common"
+                : i < 5
+                  ? "challenge"
+                  : i === 5
+                    ? "recovery"
+                    : "boss"),
+        ),
+      );
+    }
+    return q;
+  }
+  function save(code: string, q: Quiz) {
+    db.prepare("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)").run(
+      code,
+      JSON.stringify(q),
+      q.expired ? 0 : q.end,
+    );
+  }
+  function init(code: string, minutes: number[], game: Game = sample(true)) {
+    save(code, {
+      minutes,
+      bank: [0, 1, 2].map((i) => game.items.filter((c) => c.subject === i)),
+      config: game.config,
+      battles: [],
+      station: 0,
+      index: 0,
+      step: "ready",
+      revision: 0,
+      end: 0,
+      expired: false,
+      shown: [],
+      answers: Array.from({ length: game.items.length }, () => ({})),
+    });
+  }
+  function expire(code: string) {
+    const q = read(code);
+    if (q?.reviewActive) {
+      const run = q.reviews!.at(-1)!;
+      if (run.expired || !run.end || run.end > Date.now()) return false;
+      run.expired = true;
+      if (run.step === "open") run.step = "locked";
+      q.end = 0;
+      q.revision++;
+      save(code, q);
+      return true;
+    }
+    if (!q || q.expired || !q.end || q.end > Date.now()) return false;
+    q.expired = true;
+    if (q.step === "open") q.step = "locked";
+    q.revision++;
+    save(code, q);
+    return true;
+  }
+  function apply(code: string, role: string, id: string, a: Action) {
+    const q = read(code);
+    if (!q || !a || q.revision !== a.revision)
+      return "Lượt đã thay đổi. Hãy kiểm tra lại.";
+    if (typeof a.op !== "string") return "Lệnh không hợp lệ.";
+    if (a.op.startsWith("review:")) return reviewAction(code, q, role, id, a);
+    if (q.step === "done" || q.reviewActive)
+      return "Ván đã hoàn thành. Hãy dùng lượt củng cố.";
+    if (q.end && !q.expired && Date.now() >= q.end) return "Đã hết giờ.";
+    const card = q.bank[q.station][q.index],
+      papers = answers(q);
+    if (a.op === "submit") {
+      if (role !== "player" || q.step !== "open" || q.expired)
+        return "Câu đã khóa.";
+      const value =
+        typeof a.value === "string" ? a.value.normalize("NFC").trim() : "";
+      if (
+        !value ||
+        value.length > 1200 ||
+        (card.options && !card.options.includes(value))
+      )
+        return "Đáp án không hợp lệ.";
+      if (papers[id]) return "Đã nhận bài trước đó.";
+      papers[id] = {
+        value,
+        correct: grade(card, value),
+        points: 0,
+        submittedAt: Date.now(),
+      };
+      save(code, q);
+      return "";
+    }
+    if (role !== "host") return "Không có quyền.";
+    const changes: [string, number][] = [];
+    const battle = q.battles[q.station];
+    const award = (pid: string, p: Submission) => {
+      if (card.role === "boss") return;
+      const [gain, loss] = q.config.points[card.role];
+      const length = Number(
+        db
+          .prepare("SELECT length FROM players WHERE id=? AND code=?")
+          .get(pid, code)?.length,
+      );
+      const next =
+        card.role === "recovery" && !eligible(q, pid)
+          ? 0
+          : p.correct
+            ? gain
+            : -Math.min(loss, length - p.points - 1);
+      changes.push([pid, next - p.points]);
+      p.points = next;
+    };
+    if (a.op === "begin" && q.step === "boss") {
+      const rules = a.rules === undefined ? q.config.boss[q.station] : a.rules;
+      if (!rules || !validRules(rules))
+        return "Thông số Boss ngoài phạm vi cho phép.";
+      const { hp, damage, loss, bonus, seconds } = rules;
+      q.battles[q.station] = {
+        rules: { hp, damage, loss, bonus, seconds },
+        hp,
+      };
+      q.index = personal(q);
+      q.step = "open";
+      q.expired = false;
+      q.end = Date.now() + seconds * 1000;
+    } else if (a.op === "open" && q.step === "ready" && !q.expired) {
+      q.end ||=
+        Date.now() +
+        (battle ? battle.rules.seconds * 1000 : q.minutes[q.station] * 60000);
+      q.step = "open";
+    } else if (a.op === "lock" && q.step === "open") {
+      q.step = "locked";
+      if (battle) q.end = 0;
+    } else if (
+      a.op === "grade" &&
+      (q.step === "locked" || (!battle && q.step === "result")) &&
+      typeof a.correct === "boolean" &&
+      Object.hasOwn(papers, a.id)
+    ) {
+      const paper = papers[a.id];
+      paper.correct = a.correct;
+      paper.assessedAt = Date.now();
+      (paper.assessments ??= []).push({
+        correct: a.correct,
+        at: paper.assessedAt,
+      });
+      if (q.step === "result") award(a.id, paper);
+    } else if (a.op === "publish" && q.step === "locked" && !pending(q)) {
+      if (battle) {
+        const before = battle.hp;
+        const attackers = Object.keys(papers).filter(
+          (id) => papers[id].correct,
+        );
+        battle.hp = Math.max(
+          0,
+          before - attackers.length * battle.rules.damage,
+        );
+        const bonus =
+          q.index === q.bank[q.station].length - 1 && battle.hp === 0
+            ? battle.rules.bonus
+            : 0;
+        const losses: Record<string, number> = {},
+          mid: Record<string, number> = {};
+        const roster = db
+          .prepare("SELECT id,length FROM players WHERE code=?")
+          .all(code) as { id: string; length: number }[];
+        for (const p of roster) {
+          const paper = papers[p.id];
+          const lost =
+            paper?.correct === false
+              ? Math.min(p.length - 1, battle.rules.loss)
+              : 0;
+          if (paper) paper.points = -lost;
+          if (lost) losses[p.id] = lost;
+          mid[p.id] = p.length - lost;
+          changes.push([p.id, bonus - lost]);
+        }
+        battle.last = { before, attackers, bonus, losses, mid };
+        q.end = 0;
+        q.expired = false;
+      } else for (const [pid, p] of Object.entries(papers)) award(pid, p);
+      q.step = "result";
+    } else if (
+      a.op === "show" &&
+      q.step === "result" &&
+      fields.includes(a.field)
+    ) {
+      q.shown = q.shown.includes(a.field)
+        ? q.shown.filter((f) => f !== a.field)
+        : [...q.shown, a.field];
+    } else if (
+      a.op === "next" &&
+      q.step === "result" &&
+      !q.expired &&
+      q.index < (battle ? q.bank[q.station].length : personal(q)) - 1
+    ) {
+      if (battle) delete battle.last;
+      q.index++;
+      q.step = "ready";
+      q.shown = [];
+    } else if (
+      a.op === "boss" &&
+      !battle &&
+      ((q.step === "result" && (q.index === personal(q) - 1 || q.expired)) ||
+        (q.step === "ready" && q.expired)) &&
+      !pending(q)
+    ) {
+      q.step = "boss";
+      q.end = 0;
+      q.expired = false;
+      q.shown = [];
+    } else if (
+      a.op === "advance" &&
+      q.step === "result" &&
+      battle &&
+      q.index === q.bank[q.station].length - 1
+    ) {
+      q.shown = [];
+      if (q.station === 2) q.step = "done";
+      else {
+        q.station++;
+        q.step = "ready";
+        q.index = 0;
+        q.expired = false;
+      }
+    } else
+      return pending(q) ? "Còn bài chờ giáo viên chấm." : "Lệnh không hợp lệ.";
+    q.revision++;
+    const key = String(ordinal(q));
+    q.rounds ??= {};
+    if (a.op === "open" || a.op === "begin")
+      q.rounds[key] = { openedAt: Date.now() };
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const update = db.prepare(
+        "UPDATE players SET score=score+?,length=length+? WHERE code=? AND id=?",
+      );
+      for (const [pid, delta] of changes) update.run(delta, delta, code, pid);
+      if (a.op === "publish" || a.op === "grade") {
+        const lengths = Object.fromEntries(
+          db
+            .prepare("SELECT id,length FROM players WHERE code=?")
+            .all(code)
+            .map((p) => [String(p.id), Number(p.length)]),
+        );
+        q.rounds[key] = {
+          ...q.rounds[key],
+          ...(a.op === "publish" ? { publishedAt: Date.now() } : {}),
+          lengths,
+        };
+      }
+      save(code, q);
+      db.exec("COMMIT");
+    } catch (e) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {}
+      throw e;
+    }
+    return "";
+  }
+  function reviewAction(
+    code: string,
+    q: Quiz,
+    role: string,
+    id: string,
+    a: Action,
+  ) {
+    if (q.step !== "done") return "Chỉ củng cố sau khi hoàn thành ba trạm.";
+    if (a.op === "review:start") {
+      if (role !== "host" || q.reviewActive)
+        return "Không có quyền hoặc đang có lượt củng cố.";
+      if (
+        !Number.isInteger(a.target) ||
+        !Number.isInteger(a.seconds) ||
+        a.seconds! < 5 ||
+        a.seconds! > 300
+      )
+        return "Chọn câu và thời gian từ 5 đến 300 giây.";
+      const target = targetAt(q, a.target!);
+      if (!target) return "Không tìm thấy câu hỏi.";
+      const roster = db
+        .prepare("SELECT id FROM players WHERE code=?")
+        .all(code);
+      if (
+        !roster.some(
+          (p) => q.answers[a.target!][String(p.id)]?.correct !== true,
+        )
+      )
+        return "Câu này không có bài sai hoặc bỏ lỡ.";
+      (q.reviews ??= []).push({
+        id: String(Date.now()) + "-" + q.revision,
+        ...target,
+        step: "open",
+        end: Date.now() + a.seconds! * 1000,
+        seconds: a.seconds!,
+        expired: false,
+        shown: [],
+        answers: {},
+      });
+      q.reviewActive = true;
+    } else {
+      const run = q.reviewActive && q.reviews?.at(-1);
+      if (!run) return "Không có lượt củng cố đang mở.";
+      const card = q.bank[run.station][run.index];
+      if (a.op === "review:submit") {
+        if (role !== "player" || run.step !== "open" || Date.now() >= run.end)
+          return "Câu củng cố đã khóa.";
+        if (Object.hasOwn(run.answers, id)) return "Đã nhận bài trước đó.";
+        const value =
+          typeof a.value === "string" ? a.value.normalize("NFC").trim() : "";
+        if (
+          !value ||
+          value.length > 1200 ||
+          (card.options && !card.options.includes(value))
+        )
+          return "Đáp án không hợp lệ.";
+        run.answers[id] = {
+          value,
+          correct: grade(card, value),
+          points: 0,
+          submittedAt: Date.now(),
+        };
+        save(code, q);
+        return "";
+      }
+      if (role !== "host") return "Không có quyền.";
+      if (a.op === "review:lock" && run.step === "open") {
+        run.step = "locked";
+        run.end = 0;
+      } else if (
+        a.op === "review:grade" &&
+        ["locked", "result"].includes(run.step) &&
+        Object.hasOwn(run.answers, a.id) &&
+        typeof a.correct === "boolean"
+      ) {
+        const paper = run.answers[a.id];
+        paper.correct = a.correct;
+        paper.assessedAt = Date.now();
+        (paper.assessments ??= []).push({
+          correct: a.correct,
+          at: paper.assessedAt,
+        });
+      } else if (a.op === "review:publish" && run.step === "locked") {
+        if (Object.values(run.answers).some((p) => p.correct === null))
+          return "Còn bài chờ giáo viên chấm.";
+        run.step = "result";
+        run.end = 0;
+      } else if (
+        a.op === "review:show" &&
+        run.step === "result" &&
+        fields.includes(a.field)
+      ) {
+        run.shown = run.shown.includes(a.field)
+          ? run.shown.filter((k) => k !== a.field)
+          : [...run.shown, a.field];
+      } else if (a.op === "review:finish" && run.step === "result") {
+        q.reviewActive = false;
+      } else return "Lệnh củng cố không hợp lệ.";
+    }
+    q.end = q.reviewActive ? q.reviews!.at(-1)!.end : 0;
+    q.expired = false;
+    q.revision++;
+    save(code, q);
+    return "";
+  }
+  function due() {
+    return db
+      .prepare("SELECT code FROM quizzes WHERE deadline>0 AND deadline<=?")
+      .all(Date.now())
+      .map((r) => String(r.code));
+  }
+  return { read, init, apply, expire, due };
+}

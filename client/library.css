@@ -1,0 +1,340 @@
+.library {
+  display: block;
+  color: #f5f7ff;
+  padding-top: 10px;
+}
+.library [hidden],
+dialog.library:not([open]) {
+  display: none !important;
+}
+.library .bar,
+.library .row,
+.library footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.library .bar h2 {
+  margin: 0;
+}
+.library h1 {
+  font:
+    900 clamp(28px, 4vw, 46px)/1.2 "Segoe UI",
+    sans-serif;
+  transform: none;
+  text-shadow: none;
+  letter-spacing: -1.4px;
+  margin: 5px 0;
+}
+.library h3 {
+  font-size: 21px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.library h4 {
+  color: var(--mint);
+  margin: 14px 0 2px;
+}
+.library p {
+  font-size: 14px;
+  margin: 5px 0;
+}
+.library section {
+  padding: 22px;
+  margin: 18px 0;
+  box-shadow: none;
+  border-radius: 20px;
+}
+.library .gate {
+  max-width: 455px;
+  margin: 9vh auto;
+}
+.library .gate button {
+  width: 100%;
+}
+.library .templates {
+  background: linear-gradient(115deg, #272c66, #342c77);
+  padding: 32px;
+}
+.library .templates .bar {
+  margin-top: 20px;
+}
+.library .games {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(315px, 100%), 1fr));
+  gap: 14px;
+}
+.library .games .bar {
+  margin-top: 22px;
+}
+.library .games section {
+  margin-bottom: 0;
+}
+.library button {
+  box-shadow: none;
+  width: auto;
+  padding: 10px 15px;
+  font-size: 14px;
+  margin: 0;
+  border: 1px solid #4b5488;
+  color: #ebedff;
+  background: #30396b;
+  border-radius: 11px;
+}
+.library button:disabled {
+  opacity: 0.36;
+}
+.library .primary,
+.library .selected {
+  background: #4beebc;
+  color: #0e2330;
+  border-color: transparent;
+}
+.library .danger {
+  color: #ffaabb;
+  background: transparent;
+  border-color: transparent;
+}
+.library .violet {
+  background: #cabbff;
+  color: #24204a;
+}
+.library .thin {
+  background: transparent;
+}
+.library .right,
+.library h1 + button,
+.library > .bar > button.primary,
+.library .bar > a {
+  margin-left: auto;
+}
+.library .summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: linear-gradient(100deg, #272e62, #2a255b);
+}
+.library #gameName {
+  font-size: 22px;
+  font-weight: 800;
+  max-width: 510px;
+  margin: 0;
+  border-color: #5f65a3;
+  background: #191f49;
+}
+.library .tabs button {
+  flex: 1;
+  font-size: 16px;
+  padding: 14px;
+}
+.library #find {
+  max-width: 510px;
+  margin: 14px 0;
+}
+.library .row {
+  padding: 15px 0;
+  border-top: 1px solid #323b6d;
+  gap: 16px;
+}
+.library .index {
+  font-size: 18px;
+  color: #9ba9e3;
+  font-weight: 900;
+}
+.library .desc {
+  flex: 1 1 280px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library .desc > div {
+  color: #bbbee3;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+.library .desc small {
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.library .challenge {
+  color: #ffcf55;
+}
+.library .boss {
+  color: #ff9db4;
+}
+.library .recovery {
+  color: #bca6ff;
+}
+.library .actions {
+  gap: 6px;
+}
+.library .actions button {
+  padding: 8px 10px;
+}
+.library .io p {
+  margin: 8px 0 16px;
+}
+dialog.library {
+  background: #171d42;
+  border: 1px solid #575f9e;
+  border-radius: 22px;
+  width: min(960px, 96vw);
+  padding: 0;
+  max-height: 94dvh;
+}
+dialog.library::backdrop {
+  background: #070a21cf;
+  backdrop-filter: blur(4px);
+}
+dialog.library form {
+  padding: 22px;
+  border: 0;
+  box-shadow: none;
+}
+dialog.library .bar {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.library label {
+  margin: 4px 0;
+  min-width: 0;
+  font-size: 14px;
+}
+.library input,
+.library select,
+.library textarea {
+  padding: 10px;
+  min-width: 0;
+}
+.library textarea {
+  width: 100%;
+  background: #0f1535;
+  color: white;
+  font: inherit;
+  border: 1px solid #535886;
+  border-radius: 12px;
+  margin-top: 6px;
+  resize: vertical;
+}
+.library .fields,
+.library .grid4,
+.library .grid5,
+.library .scoreline,
+.library .editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.library .editor {
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 20px;
+}
+.library .grid4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.library .grid5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.library .scoreline {
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+}
+.library .wide {
+  grid-column: 1/-1;
+}
+.library .phoneBox {
+  position: sticky;
+  top: 14px;
+  align-self: start;
+  min-width: 0;
+}
+.library #phone {
+  overflow-wrap: anywhere;
+  padding: 16px;
+  background: #101637;
+  border: 4px solid #464f81;
+  border-radius: 22px;
+  margin-top: 12px;
+}
+.library #phone img {
+  max-width: 100%;
+}
+.library #phone .opt {
+  background: #252e5a;
+  margin: 9px 0;
+  border-radius: 12px;
+  padding: 12px;
+}
+.library #phone b {
+  color: var(--mint);
+  margin-right: 8px;
+}
+.library #phone button {
+  width: 100%;
+  margin-top: 14px;
+  opacity: 1;
+}
+.library footer {
+  position: sticky;
+  bottom: 0;
+  background: #171d42;
+  padding: 15px 0 8px;
+  justify-content: space-between;
+}
+.library footer span {
+  color: #ffb5bd;
+  max-width: 65%;
+}
+.library.preview .fields,
+.library.preview footer {
+  display: none;
+}
+.library.preview {
+  width: min(430px, 96vw);
+}
+.library.preview .editor {
+  display: block;
+}
+@media (max-width: 780px) {
+  .library .editor {
+    display: flex;
+    flex-direction: column;
+  }
+  .library .phoneBox {
+    position: static;
+    width: min(100%, 350px);
+    margin: auto;
+  }
+  .library .grid4,
+  .library .grid5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library section,
+  .library .templates,
+  dialog.library form {
+    padding: 14px;
+  }
+  .library .right {
+    margin-left: 0;
+  }
+  .library button,
+  .library .actions button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .library .tabs button {
+    font-size: 14px;
+    padding: 10px 4px;
+  }
+  .library .row {
+    gap: 8px;
+  }
+  .library .index {
+    display: none;
+  }
+  .library .desc {
+    flex-basis: 100%;
+  }
+}

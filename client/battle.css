@@ -1,0 +1,247 @@
+.battle {
+  --accent: #ffd556;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 12px;
+  margin: 10px 0;
+  background:
+    radial-gradient(
+      ellipse at 78% 54%,
+      color-mix(in srgb, var(--accent) 18%, transparent),
+      transparent 43%
+    ),
+    #090f2d;
+}
+.monster1 {
+  --accent: #44efca;
+}
+.monster2 {
+  --accent: #ff80aa;
+}
+.health {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--accent);
+  font-weight: 800;
+}
+.meter {
+  height: 12px;
+  background: #363b62;
+  border-radius: 8px;
+  margin-top: 6px;
+  overflow: hidden;
+}
+.meter div {
+  height: 100%;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+}
+.impact .meter div {
+  animation: drain 0.55s 0.34s backwards;
+}
+@keyframes drain {
+  from {
+    width: var(--before);
+  }
+}
+.battle svg {
+  display: block;
+  width: 100%;
+  max-height: 216px;
+  margin: auto;
+}
+.battle .float {
+  animation: hoverBoss 2.4s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 5px #ffffff4d);
+}
+@keyframes hoverBoss {
+  from {
+    transform: translateY(-5px);
+  }
+  to {
+    transform: translateY(6px);
+  }
+}
+.zap {
+  animation: zap 0.65s steps(2) infinite;
+}
+@keyframes zap {
+  50% {
+    opacity: 0.15;
+    transform: scale(0.88);
+  }
+}
+.rotor {
+  animation: turn 10s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.brew {
+  animation: brew 1.6s infinite alternate;
+}
+@keyframes brew {
+  to {
+    transform: rotate(8deg) scaleY(0.9);
+  }
+}
+.bubble {
+  animation: bubble 2s ease-out infinite;
+}
+@keyframes bubble {
+  from {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-95px);
+    opacity: 0;
+  }
+}
+.petals {
+  animation: petals 2.3s ease-in-out infinite alternate;
+}
+@keyframes petals {
+  to {
+    transform: scale(0.84) rotate(-26deg);
+  }
+}
+.lunge {
+  animation: lunge 0.84s ease-in-out;
+}
+@keyframes lunge {
+  15% {
+    transform: translateX(-12px);
+  }
+  46%,
+  54% {
+    transform: translate(149px, var(--lift));
+    filter: drop-shadow(0 0 7px white);
+  }
+}
+.hurt {
+  animation: hurt 0.22s 3;
+}
+@keyframes hurt {
+  50% {
+    transform: translateX(-9px);
+    fill: #ff5279;
+    opacity: 0.4;
+  }
+}
+.hit {
+  animation: hit 0.15s 0.34s 4;
+}
+@keyframes hit {
+  50% {
+    transform: translateX(10px) rotate(7deg);
+    filter: brightness(3);
+  }
+}
+.won .float {
+  opacity: 0.55;
+}
+.confetti {
+  animation: fall 1.7s ease-in forwards;
+}
+@keyframes fall {
+  to {
+    transform: translate(-14px, 208px);
+  }
+}
+.damage,
+.outcome {
+  color: #ffe19a;
+  text-align: center;
+  font-weight: 800;
+}
+.impact.won + .outcome {
+  animation: prize 0.5s 0.45s backwards;
+}
+@keyframes prize {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+#battle-settings {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+#battle-settings > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+#battle-settings label {
+  margin: 0;
+  font-size: 14px;
+}
+#battle-settings input {
+  padding: 9px;
+}
+@media (max-width: 600px) {
+  .battle {
+    padding: 7px;
+  }
+  .health,
+  .damage {
+    font-size: 14px;
+  }
+  #battle-settings > div {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .battle * {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+@media (min-width: 1000px) {
+  body:has(.display .battle) header {
+    display: none;
+  }
+  .live.display:has(.battle) {
+    padding: 8px 0 0;
+  }
+  .live.display:has(.battle) .info {
+    margin-bottom: 6px;
+    padding: 4px 16px;
+  }
+  .display #quiz:has(.battle) {
+    padding: 12px 18px;
+  }
+  .display #quiz:has(.battle) .choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 8px 0;
+  }
+  .display #quiz:has(.battle) .choices label {
+    padding: 7px;
+    font-size: 20px;
+  }
+  .display #quiz:has(.battle) h3 {
+    font-size: 21px;
+    margin: 8px 0;
+  }
+  .display .battle {
+    padding: 6px 12px;
+    margin: 6px 0;
+  }
+  .display .battle svg {
+    max-height: clamp(154px, 23vh, 210px);
+  }
+  .display:has(.battle) article canvas {
+    height: clamp(95px, 14vh, 144px);
+  }
+  .display:has(.battle) .solution {
+    font-size: 18px;
+  }
+}
