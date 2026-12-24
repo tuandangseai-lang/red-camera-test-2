@@ -99,7 +99,8 @@ type Room = Pick<State, "code" | "phase" | "started"> & {
 const room = (code: string) =>
   db.prepare("SELECT * FROM rooms WHERE code=?").get(code) as Room | undefined;
 const app = express();
-if (process.env.SE_TRUST_PROXY === "1") app.set("trust proxy", "loopback");
+if (process.env.RENDER === "true") app.set("trust proxy", 1);
+else if (process.env.SE_TRUST_PROXY === "1") app.set("trust proxy", "loopback");
 app.disable("x-powered-by");
 app.get("/healthz", (_req, res) => {
   try {
@@ -475,3 +476,4 @@ server.listen(port, process.env.SE_BIND || "0.0.0.0", () =>
       addresses.join(" "),
   ),
 );
+
