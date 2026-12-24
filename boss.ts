@@ -63,6 +63,9 @@ export function computeBoss(input: {
     priorPossible: possible,
     roster,
     lossUsed: Object.fromEntries(roster.map((id) => [id, 0])),
+    wrongCounts: Object.fromEntries(roster.map((id) => [id, 0])),
+    defeated: [],
+    resolvedQuestions: 0,
     rewarded: false,
   };
 }
@@ -76,6 +79,12 @@ export function resolveBoss(
     r = b.rules,
     roster = b.roster ?? Object.keys(lengths);
   const cap = r.maxLoss ?? 2;
+  const progressive = !!b.wrongCounts;
+  if (progressive && (b.resolvedQuestions ?? 0) >= 3)
+    return {
+      battle: b,
+      deltas: Object.fromEntries(roster.map((id) => [id, 0])),
+    };
   const before = b.hp,
     attackers = roster.filter((id) => papers[id]?.correct === true);
   b.hp = Math.max(0, before - attackers.length * r.damage);
@@ -91,9 +100,18 @@ export function resolveBoss(
       throw Error("Độ dài rắn không hợp lệ.");
     const used = b.lossUsed[id] ?? 0,
       p = papers[id];
+    if (progressive && p?.correct === false && !p.exempt) {
+      b.wrongCounts![id] = Math.min(3, (b.wrongCounts![id] ?? 0) + 1);
+      if (b.wrongCounts![id] >= 3 && !(b.defeated ??= []).includes(id))
+        b.defeated.push(id);
+    }
     const lost =
       p?.correct === false && !p.exempt
-        ? Math.min(r.loss, Math.max(0, cap - used), Math.max(0, length - 1))
+        ? Math.min(
+            progressive ? r.loss * b.wrongCounts![id] : r.loss,
+            progressive ? Infinity : Math.max(0, cap - used),
+            Math.max(0, length - 1),
+          )
         : 0;
     b.lossUsed[id] = used + lost;
     if (lost) losses[id] = lost;
@@ -101,5 +119,6 @@ export function resolveBoss(
     deltas[id] = bonus - lost;
   }
   b.last = { before, attackers, losses, bonus, mid };
+  if (progressive) b.resolvedQuestions = (b.resolvedQuestions ?? 0) + 1;
   return { battle: b, deltas };
 }

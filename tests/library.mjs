@@ -105,7 +105,8 @@ try {
   await p.fill("dialog [name=common1]", "2");
   await p.locator("dialog details summary").click();
   await p.selectOption('dialog [name="0autoHP"]', "0");
-  await p.fill('dialog [name="0maxLoss"]', "3");
+  assert.equal(await p.locator('dialog [name="0maxLoss"]').count(), 0);
+  await p.fill('dialog [name="0loss"]', "2");
   await p.fill('dialog [name="0hp"]', "75");
   await p.click("dialog footer button");
   await save();
@@ -118,7 +119,12 @@ try {
   assert.equal(game.config.initial, 8);
   assert.equal(game.config.boss[0].hp, 75);
   assert.equal(game.config.boss[0].autoHP, false);
-  assert.equal(game.config.boss[0].maxLoss, 3);
+  assert.equal(
+    game.config.boss[0].maxLoss,
+    2,
+    "legacy saved cap stays in the backup without an obsolete UI control",
+  );
+  assert.equal(game.config.boss[0].loss, 2);
   for (const [format, op] of [
     ["xlsx", "template"],
     ["csv", "templateCsv"],

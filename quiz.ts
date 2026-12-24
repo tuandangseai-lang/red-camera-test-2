@@ -4,19 +4,24 @@ import { sample } from "./library.ts";
 import { roles, standard, type Game, type Config, type Item } from "./bank.ts";
 import type { Card } from "./questions.ts";
 import { challenges } from "./boss-questions.ts";
-import { defaults, bounds, type Rules, type Battle } from "./shared.ts";
+import { stations, type Rules, type Battle } from "./shared.ts";
 import type { ReviewRun } from "./report-types.ts";
 import {
   newRun,
   stationTick,
   stationView,
   stationActions,
+  reconcileStation,
 } from "./station-flow.ts";
 import { validBossRules, computeBoss, resolveBoss } from "./boss.ts";
 export type Quiz = Pick<
   QuizView,
   "station" | "index" | "step" | "revision" | "end" | "expired" | "shown"
 > & {
+  leftPlayers?: string[];
+  route?: { id: string; title: string; subject: number }[];
+  ceremonies?: Record<string, import("./shared.ts").StationCeremony>;
+  completedStations?: number[];
   minutes: number[];
   bank: Item[][];
   config: Config;
@@ -66,14 +71,17 @@ function ordinal(q: Quiz, index = q.index) {
   );
 }
 function targetAt(q: Quiz, key: number) {
-  for (let station = 0; station < 3; station++)
+  for (let station = 0; station < q.bank.length; station++)
     for (let index = 0; index < q.bank[station].length; index++) {
       if (ordinal({ ...q, station }, index) === key) return { station, index };
     }
 }
 const answers = (q: Quiz) => q.answers[ordinal(q)];
 const pending = (q: Quiz) =>
-  Object.values(answers(q)).filter((a) => a.correct === null && !a.exempt).length;
+  Object.entries(answers(q)).filter(
+    ([pid, a]) =>
+      !q.leftPlayers?.includes(pid) && a.correct === null && !a.exempt,
+  ).length;
 const eligible = (q: Quiz, id: string) =>
   q.bank[q.station].some(
     (c, i) => c.role === "common" && !q.answers[ordinal(q, i)][id]?.correct,
@@ -92,7 +100,7 @@ function grade(card: Card, value: string) {
     );
   return value === card.answer;
 }
-export function view(q: Quiz, role: string, id: string): QuizView {
+function baseView(q: Quiz, role: string, id: string): QuizView {
   if (q.reviewActive && q.reviews?.length) {
     const run = q.reviews.at(-1)!;
     const card = q.bank[run.station][run.index],
@@ -126,17 +134,17 @@ export function view(q: Quiz, role: string, id: string): QuizView {
         ? Object.values(run.answers).filter((a) => a.correct === null).length
         : 0,
     };
-    if (host) {
+    if (host && result) {
       v.feedback = {
         answer: card.answer,
         explanation: card.explanation,
         focus: card.focus,
       };
-      if (run.step !== "open") v.papers = run.answers;
     } else if (result) {
       v.feedback = {};
       for (const key of run.shown) v.feedback[key] = card[key];
     }
+    if (host && run.step !== "open") v.papers = run.answers;
     if (role === "player" && mine)
       v.mine = result ? mine : { value: mine.value };
     return v;
@@ -190,22 +198,37 @@ export function view(q: Quiz, role: string, id: string): QuizView {
     const card = q.bank[q.station][q.index];
     const { kind, text, image, alt, options } = card;
     v.question = { kind, text, image, alt, options };
-    if (host) {
+    if (host && result) {
       v.feedback = {
         answer: card.answer,
         explanation: card.explanation,
         focus: card.focus,
       };
-      if (q.step !== "open") v.papers = a;
     } else if (result) {
       v.feedback = {};
       for (const key of q.shown) v.feedback[key] = card[key];
     }
+    if (host && q.step !== "open") v.papers = a;
     if (role === "player") {
       if (mine) v.mine = result ? mine : { value: mine.value };
       if (v.recovery) v.eligible = eligible(q, id);
     }
   }
+  return v;
+}
+export function view(q: Quiz, role: string, id: string): QuizView {
+  const v = baseView(q, role, id),
+    route = q.route?.[v.station];
+  v.stationId = route?.id ?? "subject-" + v.station;
+  v.stationTitle =
+    route?.title ?? stations[v.station] ?? "Trạm " + (v.station + 1);
+  v.stationCount = q.bank.length;
+  if (
+    !q.reviewActive &&
+    q.step === "result" &&
+    q.index === q.bank[q.station].length - 1
+  )
+    v.stationResult = q.ceremonies?.[String(q.station)];
   return v;
 }
 export function quizzes(db: DatabaseSync) {
@@ -264,10 +287,21 @@ export function quizzes(db: DatabaseSync) {
     game: Game = sample(true),
     flow = "self",
   ) {
+    const stages = game.stages;
+    const bank = stages
+      ? stages.map((s) => s.items)
+      : [0, 1, 2].map((i) => game.items.filter((c) => c.subject === i));
     save(code, {
-      minutes,
-      bank: [0, 1, 2].map((i) => game.items.filter((c) => c.subject === i)),
-      config: game.config,
+      minutes: stages ? stages.map((s) => s.minutes) : minutes,
+      route: stages?.map(({ id, title, subject }) => ({ id, title, subject })),
+      bank,
+      config: stages
+        ? {
+            ...game.config,
+            boss: stages.map((s) => s.boss),
+            minutes: stages.map((s) => s.minutes),
+          }
+        : game.config,
       battles: [],
       station: 0,
       index: 0,
@@ -276,17 +310,28 @@ export function quizzes(db: DatabaseSync) {
       end: 0,
       expired: false,
       shown: [],
-      answers: Array.from({ length: game.items.length }, () => ({})),
-      ...(flow === "legacy"
-        ? {}
-        : { stationRuns: [newRun(), newRun(), newRun()] }),
+      answers: Array.from({ length: bank.flat().length }, () => ({})),
+      ...(flow === "legacy" ? {} : { stationRuns: bank.map(() => newRun()) }),
     });
   }
   function expire(code: string) {
     const q = read(code);
     if (q?.stationRuns?.[q.station]?.phase === "working") {
       const changed = stationTick(q);
-      if (changed) save(code, q);
+      if (changed) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          if (q.stationRuns[q.station].phase === "review")
+            reconcileStation(db, code, q);
+          save(code, q);
+          db.exec("COMMIT");
+        } catch (e) {
+          try {
+            db.exec("ROLLBACK");
+          } catch {}
+          throw e;
+        }
+      }
       return changed;
     }
     if (q?.reviewActive) {
@@ -478,6 +523,14 @@ export function quizzes(db: DatabaseSync) {
         );
         p.points = 0;
       }
+      if (q.step === "result" && p.correct === false && battle.wrongCounts) {
+        battle.wrongCounts[a.id] = Math.max(
+          0,
+          (battle.wrongCounts[a.id] ?? 0) - 1,
+        );
+        if (battle.wrongCounts[a.id] < 3)
+          battle.defeated = battle.defeated?.filter((pid) => pid !== a.id);
+      }
     } else if (
       a.op === "grade" &&
       (q.step === "locked" || (!battle && q.step === "result")) &&
@@ -549,13 +602,21 @@ export function quizzes(db: DatabaseSync) {
       q.expired = false;
       q.shown = [];
     } else if (
+      a.op === "finish-stations" &&
+      q.step === "result" &&
+      q.ceremonies?.[String(q.station)]
+    ) {
+      q.step = "done";
+      q.end = 0;
+      q.expired = false;
+    } else if (
       a.op === "advance" &&
       q.step === "result" &&
       battle &&
       q.index === q.bank[q.station].length - 1
     ) {
       q.shown = [];
-      if (q.station === 2) q.step = "done";
+      if (q.station === q.bank.length - 1) q.step = "done";
       else {
         q.station++;
         q.step = "ready";
@@ -578,7 +639,60 @@ export function quizzes(db: DatabaseSync) {
       const update = db.prepare(
         "UPDATE players SET score=score+?,length=length+? WHERE code=? AND id=?",
       );
-      for (const [pid, delta] of changes) update.run(delta, delta, code, pid);
+      for (const [pid, delta] of changes) {
+        const member = db
+          .prepare("SELECT * FROM players WHERE code=? AND id=?")
+          .get(code, pid);
+        if (member?.active !== 0) update.run(delta, delta, code, pid);
+      }
+      if (
+        q.stationRuns &&
+        ["publish", "technical"].includes(a.op) &&
+        q.step === "result" &&
+        q.bank[q.station][q.index].role === "boss" &&
+        q.index === q.bank[q.station].length - 1
+      ) {
+        const b = q.battles[q.station],
+          identity = q.route?.[q.station] ?? {
+            id: "subject-" + q.station,
+            title: stations[q.station] ?? "Trạm " + (q.station + 1),
+          };
+        const rows = db.prepare("SELECT * FROM players WHERE code=?").all(code);
+        const roster = b.roster ?? rows.map((p) => String(p.id));
+        const people = rows
+          .filter((p) => p.active !== 0 && roster.includes(String(p.id)))
+          .map((p) => ({
+            id: String(p.id),
+            name: String(p.name ?? p.id),
+            length: Number(p.length),
+            damage: q.bank[q.station].reduce(
+              (sum, c, i) =>
+                sum +
+                (c.role === "boss" &&
+                q.answers[ordinal(q, i)][String(p.id)]?.correct === true
+                  ? b.rules.damage
+                  : 0),
+              0,
+            ),
+          }));
+        const maximum = Math.max(...people.map((p) => p.length));
+        q.ceremonies ??= {};
+        q.ceremonies[String(q.station)] = {
+          stationId: identity.id,
+          title: identity.title,
+          won: b.hp === 0,
+          completedAt: Date.now(),
+          players: people.map((p) => ({
+            ...p,
+            rank: 1 + people.filter((other) => other.length > p.length).length,
+            warrior: b.hp === 0 && p.damage > 0,
+            king: p.length === maximum,
+          })),
+        };
+        q.completedStations ??= [];
+        if (!q.completedStations.includes(q.station))
+          q.completedStations.push(q.station);
+      }
       if (a.op === "publish" || a.op === "grade") {
         const lengths = Object.fromEntries(
           db
@@ -725,5 +839,28 @@ export function quizzes(db: DatabaseSync) {
       .all(Date.now())
       .map((r) => String(r.code));
   }
-  return { read, init, apply, expire, due };
+  function leave(code: string, id: string) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare(
+        "UPDATE players SET length=5,score=0,active=0,token=NULL WHERE code=? AND id=?",
+      ).run(code, id);
+      const q = read(code);
+      if (q) {
+        q.leftPlayers ??= [];
+        if (!q.leftPlayers.includes(id)) q.leftPlayers.push(id);
+        const session = q.stationRuns?.[q.station].sessions[id];
+        if (session) session.left = true;
+        q.revision++;
+        save(code, q);
+      }
+      db.exec("COMMIT");
+    } catch (e) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {}
+      throw e;
+    }
+  }
+  return { read, init, apply, expire, due, leave };
 }

@@ -70,6 +70,150 @@
   font-size: 14px;
   color: #b1c3f2;
 }
+.station-ceremony {
+  padding: clamp(4px, 1vw, 16px);
+}
+.ceremony-heading {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 12px 0 22px;
+}
+.ceremony-heading > span {
+  font-size: clamp(44px, 6vw, 76px);
+}
+.ceremony-heading h2 {
+  margin: 5px 0;
+  font-size: clamp(26px, 3.2vw, 42px);
+  color: #ffdb69;
+}
+.ceremony-heading p {
+  margin: 8px 0 0;
+  color: #c8d8ec;
+}
+.ceremony-badges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+#quiz .ceremony-badge {
+  display: block;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid #5d708f;
+  background: radial-gradient(ellipse at top, #6e71db2c, transparent), #15223f;
+  text-align: center;
+  min-width: 0;
+}
+.ceremony-badge > span {
+  font-size: 42px;
+}
+#quiz .ceremony-badge h3 {
+  margin: 12px 0;
+  color: #8bffdb;
+  font-size: clamp(18px, 2vw, 25px);
+}
+#quiz .ceremony-badge.king h3 {
+  color: #ffdc6c;
+}
+.ceremony-badge p {
+  color: white;
+  line-height: 1.5;
+  font-weight: 800;
+}
+.ceremony-badge small {
+  display: block;
+  color: #afc3de;
+  line-height: 1.5;
+  letter-spacing: 0.5px;
+}
+.ceremony-ranking {
+  border: 1px solid #3d5572;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.ceremony-rank-head,
+.ceremony-rank-row {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 110px 110px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.ceremony-rank-head {
+  color: #adc8e4;
+  background: #0e1934;
+  font-size: 13px;
+}
+.ceremony-rank-row {
+  background: #1b2b48;
+  border-top: 1px solid #344860;
+  color: #f0f5ff;
+}
+.ceremony-rank-row.mine {
+  background: #164a49;
+}
+.ceremony-defeated {
+  display: block;
+  margin-top: 4px;
+  color: #b9b3c9;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ceremony-rank-row[data-defeated="true"] > :nth-child(2) {
+  color: #bbb9c7;
+}
+.ceremony-rank-row > :nth-child(n + 3),
+.ceremony-rank-head > :nth-child(n + 3) {
+  text-align: right;
+}
+.ceremony-rank-row > :last-child {
+  color: #84ffcb;
+  font-size: 21px;
+}
+.ceremony-saved,
+.ceremony-wait {
+  color: #bdd0e6;
+  line-height: 1.6;
+}
+.ceremony-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#quiz .ceremony-actions button {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#quiz .ceremony-actions [data-op="finish-stations"] {
+  background: #344765;
+  box-shadow: 0 4px #23334e;
+  color: #ebf4ff;
+}
+.ceremony-final-answer {
+  margin-top: 20px;
+  border-top: 1px solid #405576;
+  padding-top: 16px;
+}
+@media (max-width: 600px) {
+  .ceremony-badges {
+    grid-template-columns: 1fr;
+  }
+  .ceremony-heading {
+    gap: 12px;
+  }
+  .ceremony-rank-head,
+  .ceremony-rank-row {
+    grid-template-columns: 32px minmax(0, 1fr) 56px 56px;
+    gap: 8px;
+    padding: 12px 10px;
+    font-size: 13px;
+  }
+  .ceremony-rank-head {
+    font-size: 11px;
+  }
+}
 .choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

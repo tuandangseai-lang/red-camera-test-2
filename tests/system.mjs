@@ -109,8 +109,10 @@ try {
     room,
   );
   await h.goto(url + "/host?room=" + code);
-  await h.waitForSelector("#open", { state: "attached" });
-  await d.goto(await h.locator("#open").evaluate((el) => el.href));
+  await h.waitForSelector("#start");
+  assert.equal(await h.locator("#open,#arena-tabs").count(), 0);
+  const host = await observer(h, "host", code, room.token);
+  await d.goto(url + "/display?room=" + code + "#" + host.session.display);
   await d.waitForSelector("canvas");
   for (const [i, p] of pages.entries()) {
     await p.goto(url + "/play?code=" + code);
@@ -119,7 +121,6 @@ try {
     await p.click("button");
     await p.waitForSelector("#self");
   }
-  const host = await observer(h, "host", code, room.token);
   const display = await observer(
     d,
     "display",

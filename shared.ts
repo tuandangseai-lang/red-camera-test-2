@@ -7,6 +7,8 @@ export const colors = [
   "#ff8952",
 ];
 export type Player = {
+  active?: boolean;
+  defeated?: boolean;
   id: string;
   name: string;
   skin: number;
@@ -43,6 +45,10 @@ export type Submission = {
   points: number;
 };
 export type QuizView = {
+  stationId?: string;
+  stationTitle?: string;
+  stationCount?: number;
+  stationResult?: StationCeremony;
   stationTask?: StationTask;
   reviewing?: boolean;
   report?: import("./report-types.ts").GameReport;
@@ -69,6 +75,21 @@ export type QuizView = {
   mine?: Partial<Submission>;
   eligible?: boolean;
   papers?: Record<string, Submission>;
+};
+export type StationCeremony = {
+  stationId: string;
+  title: string;
+  won: boolean;
+  completedAt: number;
+  players: {
+    id: string;
+    name: string;
+    length: number;
+    rank: number;
+    damage: number;
+    warrior: boolean;
+    king: boolean;
+  }[];
 };
 export type Rules = {
   autoHP?: boolean;
@@ -99,6 +120,9 @@ export const bounds: Record<
   seconds: [5, 600],
 };
 export type Battle = {
+  wrongCounts?: Record<string, number>;
+  defeated?: string[];
+  resolvedQuestions?: number;
   exemptIds?: string[];
   roster?: string[];
   initialHp?: number;

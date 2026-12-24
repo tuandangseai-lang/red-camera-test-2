@@ -158,7 +158,7 @@ Cây trên là kế hoạch dài hạn. Hiện tại server.ts quản lý phòng
 
 1. **Trước buổi học**, kết nối máy giáo viên với mạng lớp, cắm nguồn và tắt chế độ ngủ trong giờ học. Chạy ứng dụng đã đóng gói sẵn, kiểm tra bộ đề và mở Host. Đóng gói phông, ảnh, âm thanh và thư viện để chạy khi mất Internet.
 2. **Kiểm tra mạng**, dùng điện thoại thật quét QR chứa địa chỉ LAN của máy giáo viên. Không đưa localhost vào QR. Nếu Wi‑Fi khách cô lập thiết bị, dùng mạng lớp do SE quản lý hoặc triển khai máy chủ trực tuyến có HTTPS/WSS. Chỉ dùng HTTP nội bộ khi thử với dữ liệu giả trên mạng riêng tin cậy vì lưu lượng không được mã hóa.
-3. **Khi chiếu**, dùng chế độ mở rộng màn hình để cửa sổ Host ở máy giáo viên và Display ở máy chiếu. Nếu chỉ có chế độ nhân đôi, mở Display trên thiết bị trình chiếu riêng và giữ Host trên máy chủ.
+3. **Khi chiếu**, dùng chính trang Host cho sân rắn, câu hỏi, chữa bài, Boss và vinh danh. Không cần chuyển tab hoặc mở Display. Backend chỉ gửi đáp án sau giai đoạn nhận bài để trang Host có thể chiếu an toàn.
 4. **Sau buổi học**, đối chiếu kết quả và đóng phòng. Máy chủ có thể phục vụ phòng mới mà không trộn dữ liệu ván cũ.
 
 **Chi phí và giới hạn.** Chạy trên thiết bị hiện có giúp tránh phí thuê máy chủ định kỳ. Máy giáo viên và Wi‑Fi là hai điểm phụ thuộc chính. Nếu cần nhiều lớp, thử chạy nhiều phòng độc lập trên một máy chủ có ổ đĩa bền vững. Đo độ trễ, thời gian ghi và tải CPU trước khi đổi kiến trúc. Khi cần nhiều tiến trình, phân công một tiến trình điều phối mỗi phòng, dùng PostgreSQL cho dữ liệu chung và bộ chuyển tiếp Socket.IO qua Redis để phát sự kiện giữa các tiến trình.

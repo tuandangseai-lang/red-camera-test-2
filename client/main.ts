@@ -104,32 +104,21 @@ function connect(token: string) {
   const roster = setupQuiz(socket, role, tell);
   let me = "",
     base = location.origin,
-    view = "",
     addresses: string[] = [],
     phase = "";
   let latestQuiz: QuizView | undefined;
-  let viewKey = "";
   let receivedAt = Date.now();
-  function chooseView(value: "arena" | "questions") {
-    main.dataset.view = value;
-    main
-      .querySelectorAll<HTMLButtonElement>("[data-arena-tab]")
-      .forEach((button) => {
-        button.setAttribute(
-          "aria-selected",
-          String(button.dataset.arenaTab === value),
-        );
-      });
-  }
+  let leaving = false;
   function quizLayout(q: QuizView) {
     latestQuiz = q;
     receivedAt = Date.now();
     if (phase !== "playing") return;
-    const stage =
-      q.step === "done"
-        ? "summary"
-        : q.reviewing
-          ? "review"
+    const stage = q.reviewing
+      ? "review"
+      : q.stationResult
+        ? "ceremony"
+        : q.step === "done"
+          ? "summary"
           : q.stationTask
             ? "station"
             : q.battle || q.step === "boss"
@@ -141,20 +130,17 @@ function connect(token: string) {
     if (title)
       title.textContent =
         (["⚡ ", "🧪 ", "🌿 "][q.station] || "") +
-        (stations[q.station] || "Tổng kết");
+        (q.stationTitle ?? stations[q.station] ?? "Tổng kết");
     const stageLabel = main.querySelector("#station-label");
     if (stageLabel)
       stageLabel.textContent =
         stage === "boss"
           ? "BOSS BATTLE"
-          : stage === "summary"
-            ? "HOÀN THÀNH"
-            : "TRẠM " + (q.station + 1) + " / 3";
-    const nextKey = `${q.station}:${stage}:${q.stationTask?.phase || q.step}`;
-    if (nextKey !== viewKey) {
-      viewKey = nextKey;
-      chooseView(q.stationTask?.phase === "working" ? "arena" : "questions");
-    }
+          : stage === "ceremony"
+            ? "VINH DANH TRẠM"
+            : stage === "summary"
+              ? "HOÀN THÀNH"
+              : "TRẠM " + (q.station + 1) + " / " + (q.stationCount ?? 3);
     const status = main.querySelector("#arena-status");
     if (status)
       status.textContent =
@@ -162,12 +148,31 @@ function connect(token: string) {
           ? "Cả lớp đang làm bài"
           : q.stationTask?.phase === "review"
             ? "Cùng chữa bài"
-            : "Sẵn sàng cho thử thách";
+            : stage === "ceremony"
+              ? "Đã hoàn thành trạm"
+              : "Sẵn sàng cho thử thách";
     updateClock();
+    if (lastState) renderArena(lastState);
   }
   window.addEventListener("se:quiz", (event) =>
     quizLayout((event as CustomEvent<QuizView>).detail),
   );
+  window.addEventListener("se:quiz-rendered", () => {
+    if (!host) return;
+    const slot = main.querySelector<HTMLElement>("#station-primary-slot");
+    if (!slot) return;
+    const primary = main.querySelector<HTMLButtonElement>(
+      "#quiz .station-main",
+    );
+    const ceremonyActions = main.querySelector<HTMLElement>(
+      "#quiz .ceremony-actions",
+    );
+    if (ceremonyActions) slot.replaceChildren(ceremonyActions);
+    else if (primary) {
+      slot.replaceChildren(primary);
+      primary.classList.add("station-primary");
+    } else slot.replaceChildren();
+  });
   function updateClock() {
     const clock = main.querySelector("#arena-clock");
     if (!clock || !latestQuiz) return;
@@ -194,7 +199,7 @@ function connect(token: string) {
     main.inert = true;
   };
   socket.on("disconnect", () => {
-    if (phase !== "closed") offline();
+    if (phase !== "closed" && !leaving) offline();
   });
   socket.on("connect_error", (err) => {
     if (err.message !== "expired") return offline();
@@ -212,7 +217,6 @@ function connect(token: string) {
     if (display)
       base = s.addresses[Number(params.get("network"))] || location.origin;
     if (host) {
-      view = s.display;
       addresses = s.addresses;
       if (!addresses.includes(base)) base = addresses[0];
     }
@@ -246,11 +250,12 @@ function connect(token: string) {
     const playing = phase === "playing";
     main.className = "room " + role + (playing ? " live" : "");
     main.dataset.phase = "station";
-    chooseView("arena");
+    main.dataset.view = "single";
     main.innerHTML = `<section class="info"><small id="station-label">${playing ? "TRẠM 1 / 3" : "SẢNH CHỜ"}</small>
  <h2 id="station-title">${playing ? "⚡ Vật lí" : "Mã phòng"}</h2><strong>${code}</strong>
  ${playing ? "" : role === "player" ? "<p>Đợi giáo viên bắt đầu nhé!</p>" : '<canvas id="roomQR"></canvas><p id="url"></p>'}
  <div id="self"></div>
+ ${role === "player" ? '<button type="button" id="leave-player">Thoát lượt chơi</button>' : ""}
  ${s.practice ? "<small>PHÒNG THỬ HOẠT ẢNH</small>" : ""}
  ${
    host && s.practice
@@ -262,33 +267,44 @@ function connect(token: string) {
  ${
    host
      ? `${playing ? '<details id="room-controls"><summary>Điều khiển phòng</summary>' : '<button id="start">Bắt đầu trò chơi</button><p id="hint"></p><details id="room-controls"><summary>Điều khiển phòng</summary>'}
- <a target="_blank" rel="noopener" id="open">Mở màn chiếu ↗</a>
- <details id="screen-options"><summary>Chiếu trên thiết bị khác</summary><label>Địa chỉ máy chủ<select></select></label><label>Liên kết chỉ xem<input readonly id="share"></label><canvas id="screenQR"></canvas></details>
  <button id="close">Đóng phòng</button></details>`
      : ""
  }
- </section><section class="board">${playing ? `${!s.practice && role !== "player" ? '<nav id="arena-tabs" role="tablist" aria-label="Màn hình lớp học"><button type="button" role="tab" data-arena-tab="arena" aria-selected="true">🐍 Sân rắn</button><button type="button" role="tab" data-arena-tab="questions" aria-selected="false">📖 Chữa bài</button></nav>' : ""}${!s.practice ? '<div id="quiz"></div>' : ""}${role === "player" && !s.practice ? '<details id="arena-panel"><summary>🐍 Xem sân rắn của lớp</summary>' : '<div id="arena-panel">'}<div class="arena-top"><div><h2>Sân rắn <span id="count"></span></h2><p id="arena-status">Cả lớp đã sẵn sàng</p></div><div class="arena-actions"><div id="arena-clock" role="timer"></div>${host && !s.practice ? '<button id="station-end" type="button">Kết thúc trạm · Chữa bài →</button>' : ""}</div></div><canvas id="shared-arena" aria-label="Đấu trường chung của tất cả học sinh"></canvas><div id="list" class="arena-legend"></div>${role === "player" && !s.practice ? "</details>" : "</div>"}` : '<h2>Người chơi <span id="count"></span></h2><div id="list"></div>'}</section>`;
-    main
-      .querySelectorAll<HTMLButtonElement>("[data-arena-tab]")
-      .forEach((button) => {
-        button.onclick = () =>
-          chooseView(button.dataset.arenaTab as "arena" | "questions");
-      });
-    const endStation = main.querySelector<HTMLButtonElement>("#station-end");
-    if (endStation)
-      endStation.onclick = () =>
-        window.dispatchEvent(new CustomEvent("se:station-end"));
-    if (host) {
-      const select = document.querySelector(
-        "#screen-options select",
-      ) as HTMLSelectElement;
-      addresses.forEach((a) => select.add(new Option(a, a)));
-      select.value = base;
-      select.onchange = () => {
-        base = select.value;
-        refresh();
+ </section><section class="board">${playing ? `${!s.practice ? '<div id="quiz"></div>' : ""}${role === "player" && !s.practice ? '<details id="arena-panel"><summary>🐍 Xem sân rắn của lớp</summary>' : '<div id="arena-panel">'}<div class="arena-top"><div><h2>Sân rắn <span id="count"></span></h2><p id="arena-status">Cả lớp đã sẵn sàng</p></div><div class="arena-actions"><div id="arena-clock" role="timer"></div>${host && !s.practice ? '<div id="station-primary-slot"></div>' : ""}</div></div><canvas id="shared-arena" aria-label="Đấu trường chung của tất cả học sinh"></canvas><div id="list" class="arena-legend"></div>${role === "player" && !s.practice ? "</details>" : "</div>"}` : '<h2>Người chơi <span id="count"></span></h2><div id="list"></div>'}</section>`;
+    if (host && playing) {
+      const arenaPanel = main.querySelector("#arena-panel"),
+        quizPanel = main.querySelector("#quiz");
+      if (arenaPanel && quizPanel) quizPanel.before(arenaPanel);
+    }
+    const leaveButton = main.querySelector<HTMLButtonElement>("#leave-player");
+    if (leaveButton)
+      leaveButton.onclick = () => {
+        if (
+          !confirm(
+            "Thoát lượt chơi sẽ xóa số đốt tích lũy của phiên này. Em cần vào phòng mới để chơi lại từ đầu. Em muốn thoát?",
+          )
+        )
+          return;
+        leaving = true;
+        leaveButton.disabled = true;
+        socket
+          .timeout(5000)
+          .emit("player:leave", (err: Error | null, msg: string) => {
+            if (err || msg) {
+              leaving = false;
+              leaveButton.disabled = false;
+              tell(
+                err ? "Chưa xác nhận được việc thoát. Em hãy thử lại." : msg,
+              );
+              return;
+            }
+            phase = "closed";
+            socket.disconnect();
+            sessionStorage.removeItem(key());
+            location.replace("/play");
+          });
       };
-      $("#share").onclick = () => ($("#share") as HTMLInputElement).select();
+    if (host) {
       $("#close").onclick = () => {
         if (confirm("Đóng phòng cho tất cả thiết bị?")) command("close");
       };
@@ -322,40 +338,44 @@ function connect(token: string) {
           }
       }
     }
-    refresh();
+    if (!playing && (display || host)) links();
     if (latestQuiz && playing) quizLayout(latestQuiz);
-    function refresh() {
-      if (!playing && (display || host)) links();
-      if (host) {
-        const path =
-          "/display?room=" +
-          code +
-          "&network=" +
-          addresses.indexOf(base) +
-          "#" +
-          view;
-        $("#open").setAttribute("href", path);
-        ($("#share") as HTMLInputElement).value = base + path;
-        QRCode.toCanvas($("#screenQR") as HTMLCanvasElement, base + path, {
-          width: 192,
-          margin: 2,
-        });
-      }
-    }
   }
   let lastState: State | undefined;
+  function renderArena(state: State) {
+    const defeated = latestQuiz?.battle?.defeated ?? [];
+    for (const p of state.players) {
+      const card = document.getElementById("card-" + p.id);
+      if (!card) continue;
+      card.dataset.defeated = String(defeated.includes(p.id));
+      if (defeated.includes(p.id)) {
+        card.dataset.body = String(p.length);
+        card.dataset.stage = "defeated";
+        card.querySelector("span")!.textContent =
+          "✕ Bị hạ · " + p.length + " đốt";
+      } else
+        card.querySelector("span")!.textContent =
+          (p.online ? "" : "Mất kết nối · ") + p.length + " đốt";
+    }
+    arena.update(
+      defeated.length
+        ? {
+            ...state,
+            players: state.players.filter((p) => !defeated.includes(p.id)),
+          }
+        : state,
+      host,
+    );
+  }
   socket.on("battle:loss", (mid: Record<string, number>) => {
     if (lastState)
-      arena.update(
-        {
-          ...lastState,
-          players: lastState.players.map((p) => ({
-            ...p,
-            length: mid[p.id] ?? p.length,
-          })),
-        },
-        host,
-      );
+      renderArena({
+        ...lastState,
+        players: lastState.players.map((p) => ({
+          ...p,
+          length: mid[p.id] ?? p.length,
+        })),
+      });
   });
   socket.on("state", (s: State) => {
     lastState = s;
@@ -412,7 +432,7 @@ function connect(token: string) {
         card.querySelector("span")!.textContent =
           (p.online ? "" : "Mất kết nối · ") + p.length + " đốt";
       }
-      arena.update(s, host);
+      renderArena(s);
       return;
     }
     $("#list").innerHTML =

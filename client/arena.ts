@@ -8,6 +8,7 @@ const world = { width: 1000, height: 560 };
 type Point = { x: number; y: number; distance: number };
 type Effect = { from: number; to: number; hit: number };
 type Swimmer = {
+  fallenAt?: number;
   id: string;
   name: string;
   color: string;
@@ -167,6 +168,8 @@ export class Arena {
           snake.target = target;
         }
       }
+      if (player.defeated) snake.fallenAt ??= now - (this.epoch ?? now);
+      else delete snake.fallenAt;
     });
     this.canvas.dataset.snakes = String(this.snakes.size);
     if (!this.frame) this.frame = requestAnimationFrame(this.draw);
@@ -193,8 +196,8 @@ export class Arena {
     }
     const snakes = [...this.snakes.values()].sort(
       (a, b) =>
-        pointAt(a, time * a.speed + a.offset).y -
-        pointAt(b, time * b.speed + b.offset).y,
+        pointAt(a, (a.fallenAt ?? time) * a.speed + a.offset).y -
+        pointAt(b, (b.fallenAt ?? time) * b.speed + b.offset).y,
     );
     for (const snake of snakes) {
       while (snake.queue.length && now > snake.queue[0].hit + 460)
@@ -206,13 +209,16 @@ export class Arena {
           ? effect.from
           : effect.to
         : snake.target;
-      const stage = eating
-        ? "food"
-        : effect
-          ? effect.to > effect.from
-            ? "grow"
-            : "loss"
-          : "swim";
+      const stage =
+        snake.fallenAt !== undefined
+          ? "defeated"
+          : eating
+            ? "food"
+            : effect
+              ? effect.to > effect.from
+                ? "grow"
+                : "loss"
+              : "swim";
       bodies[snake.id] = length;
       stages[snake.id] = stage;
       const card = document.getElementById("card-" + snake.id);
@@ -221,7 +227,7 @@ export class Arena {
         card.dataset.stage = stage;
       }
       if (c && this.width > 0 && this.height > 0)
-        paintSnake(c, snake, time, now, length, effect);
+        paintSnake(c, snake, snake.fallenAt ?? time, now, length, effect);
     }
     if (c && this.width > 0 && this.height > 0) {
       paintLabels(c, snakes, time);
@@ -316,7 +322,7 @@ function paintSnake(
     c.restore();
   }
   c.save();
-  c.globalAlpha = snake.online ? 1 : 0.65;
+  c.globalAlpha = snake.fallenAt !== undefined ? 0.4 : snake.online ? 1 : 0.65;
   for (let i = length; i >= 1; i--) {
     const p = segment(i - 0.5);
     dot(p.x, p.y + 4, radius + 2, "#030c2377");
@@ -409,8 +415,17 @@ function paintLabels(
   c.save();
   c.font = "800 18px Arial";
   for (const snake of snakes) {
-    const head = pointAt(snake, time * snake.speed + snake.offset);
-    const text = snake.name + (snake.online ? "" : " · vắng");
+    const head = pointAt(
+      snake,
+      (snake.fallenAt ?? time) * snake.speed + snake.offset,
+    );
+    const text =
+      snake.name +
+      (snake.fallenAt !== undefined
+        ? " · ✕ Bị hạ gục"
+        : snake.online
+          ? ""
+          : " · vắng");
     const width = Math.min(260, c.measureText(text).width + 24);
     const x = Math.max(
       8,

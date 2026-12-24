@@ -130,9 +130,28 @@ try {
   hidden("b");
   hidden("c");
   assert.equal(view(read(), "display", "").stationTask.papers, undefined);
+  assert.equal(view(read(), "host", "").stationTask.papers, undefined);
+  assert.equal(
+    view(read(), "host", "").feedback,
+    undefined,
+    "the projected teacher screen must not reveal solutions while students work",
+  );
   assert.ok(action("station:score"));
+  db.exec(
+    "CREATE TRIGGER fail_self_close BEFORE UPDATE ON players WHEN NEW.id='b' BEGIN SELECT RAISE(ABORT,'test close rollback'); END",
+  );
+  assert.throws(() => action("station:close"), /test close rollback/);
+  assert.deepEqual(scores(), [5, 5, 5]);
+  assert.equal(run().phase, "working");
+  assert.equal(read().answers[offset(read(), 0, 0)].a.points, 0);
+  db.exec("DROP TRIGGER fail_self_close");
   ok("station:close");
   assert.equal(run().phase, "review");
+  assert.deepEqual(
+    scores(),
+    [10, 8, 8],
+    "automatic results update official lengths immediately at review",
+  );
   assert.ok(
     action(
       "station:submit",
@@ -163,20 +182,43 @@ try {
       "b",
     ),
   );
+  db.exec(
+    "CREATE TRIGGER fail_self_grade BEFORE UPDATE ON players WHEN NEW.id='a' BEGIN SELECT RAISE(ABORT,'test grade rollback'); END",
+  );
+  assert.throws(
+    () => action("station:grade", { target: 4, id: "a", correct: true }),
+    /test grade rollback/,
+  );
+  assert.deepEqual(scores(), [10, 8, 8]);
+  assert.equal(read().answers[offset(read(), 0, 4)].a.correct, null);
+  db.exec("DROP TRIGGER fail_self_grade");
   ok("station:grade", { target: 4, id: "a", correct: true });
+  assert.deepEqual(
+    scores(),
+    [12, 8, 8],
+    "manual grade updates lengths without a second scoring click",
+  );
+  ok("station:grade", { target: 4, id: "a", correct: true });
+  assert.deepEqual(
+    scores(),
+    [12, 8, 8],
+    "repeated grade cannot duplicate awards",
+  );
   ok("station:show", { field: "all" });
   assert.equal(
     view(read(), "player", "a").stationTask.items[0].answer,
     undefined,
   );
-  ok("station:show", { field: "all" });
-  db.exec(
-    "CREATE TRIGGER fail_self_score BEFORE UPDATE ON players WHEN NEW.id='b' BEGIN SELECT RAISE(ABORT,'test score rollback'); END",
+  assert.ok(
+    view(read(), "host", "").stationTask.papers.every(
+      (p) =>
+        p.answer === undefined &&
+        p.explanation === undefined &&
+        p.focus === undefined,
+    ),
+    "hidden review solutions are hidden on the teacher's projected screen too",
   );
-  assert.throws(() => action("station:score"), /test score rollback/);
-  assert.deepEqual(scores(), [5, 5, 5]);
-  assert.equal(run().phase, "review");
-  db.exec("DROP TRIGGER fail_self_score");
+  ok("station:show", { field: "all" });
   ok("station:score");
   assert.equal(run().phase, "scored");
   assert.deepEqual(scores(), [12, 8, 8]);
@@ -204,6 +246,14 @@ try {
     if (turn) ok("next");
     const c = card(read().index);
     assert.equal(read().step, "open");
+    const hostOpen = view(read(), "host", "");
+    assert.equal(
+      hostOpen.feedback,
+      undefined,
+      "Boss answer and explanation stay hidden before responses close",
+    );
+    assert.equal(hostOpen.papers, undefined);
+    assert.ok(!("answer" in hostOpen.question));
     for (const id of ["a", "b", "c"]) {
       if (turn === 2 && id === "c") continue;
       ok(
@@ -269,8 +319,10 @@ try {
     assert.equal(read().step, "result");
     assert.equal(read().battles[1].hp, 50);
   }
-  assert.deepEqual(scores(), [12, 8, 8]);
-  assert.deepEqual(read().battles[1].lossUsed, { a: 2, b: 2, c: 2 });
+  assert.deepEqual(scores(), [8, 4, 4]);
+  assert.deepEqual(read().battles[1].lossUsed, { a: 6, b: 6, c: 6 });
+  assert.deepEqual(read().battles[1].wrongCounts, { a: 3, b: 3, c: 3 });
+  assert.deepEqual(read().battles[1].defeated, ["a", "b", "c"]);
   assert.equal(read().battles[1].rewarded, false);
   ok("advance");
   assert.equal(read().station, 2);
@@ -278,6 +330,13 @@ try {
   ok("station:close");
   ok("station:score");
   ok("station:boss", {}, "host", "", ["a", "b", "c"]);
+  assert.deepEqual(
+    scores(),
+    [8, 4, 4],
+    "returning at the next station preserves remaining lengths",
+  );
+  assert.deepEqual(read().battles[2].wrongCounts, { a: 0, b: 0, c: 0 });
+  assert.deepEqual(read().battles[2].defeated, []);
   for (let turn = 0; turn < 3; turn++) {
     if (turn) ok("next");
     for (const id of ["a", "b", "c"])
@@ -286,11 +345,11 @@ try {
   }
   ok("advance");
   assert.equal(read().step, "done");
-  assert.deepEqual(scores(), [14, 10, 10]);
+  assert.deepEqual(scores(), [10, 6, 6]);
   assert.equal(read().battles.filter((b) => b.hp === 0).length, 2);
   assert.equal(read().answers[offset(read(), 0, 0)].b.correct, false);
   console.log(
-    "PASS self station flow: independent required questions, optional choose/skip, private delayed results, timers/reload, review once, recovery eligibility, rollback, dynamic Boss, technical exemptions, cap, history across all 3 stations.",
+    "PASS self station flow: independent required questions, optional choose/skip, projected answer privacy, timers/reload, immediate grading, recovery eligibility, rollback, dynamic Boss, technical exemptions, progressive penalties, defeated state, return next station, history across all 3 stations.",
   );
 } finally {
   Date.now = originalNow;

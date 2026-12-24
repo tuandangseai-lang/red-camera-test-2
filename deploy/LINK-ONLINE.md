@@ -20,3 +20,5 @@ PIN giáo viên hiện được máy chủ sinh ngẫu nhiên khi khởi động
 Theo giới hạn gói miễn phí, website có thể ngủ khi không hoạt động và cần chờ khi mở lại. SQLite và dữ liệu phiên có thể mất khi ngủ, restart hoặc deploy. Dùng xuất JSON bộ game và báo cáo để giữ dữ liệu test cần thiết.
 
 Log build có cảnh báo từ cây ExcelJS. Rà soát chưa thấy backend gọi các API giải nén Node bị cảnh báo; Excel được xử lý bằng browser bundle. Không chạy ép hạ phiên bản ExcelJS trong lần phát hành này. Cần tiếp tục cập nhật thư viện trước khi dùng chính thức lâu dài.
+
+Bản sửa tiếp theo giữ toàn bộ thao tác trên một trang Host, ẩn đáp án trong thời gian nhận bài, hiện sẵn bài cần chấm và cập nhật đốt khi chấm. Mỗi trạm có vinh danh riêng. Phạt Boss mặc định 1/2/3 đốt theo lượt sai, bị hạ sau ba lần sai và trở lại ở trạm sau với thân còn lại. Thoát chủ động kết thúc lượt và đặt lại 5 đốt; chơi lại trong phòng mới. Demo vẫn là 3 trạm, không có hồ sơ thành tích lâu dài.

@@ -472,6 +472,15 @@ article svg {
 .room.live.host #self {
   display: none;
 }
+#leave-player {
+  width: auto;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  background: #33405f;
+  color: #d6dfed;
+  box-shadow: none;
+  font-size: 13px;
+}
 #room-controls {
   text-align: left;
 }
@@ -526,9 +535,6 @@ article svg {
   background: #62f1c0;
   color: #10273a;
 }
-.room.live:is(.host, .display)[data-phase="station"][data-view="arena"] #quiz,
-.room.live:is(.host, .display)[data-phase="station"][data-view="questions"]
-  #arena-panel,
 .room.live:is(.host, .display):is(
     [data-phase="boss"],
     [data-phase="review"],
@@ -617,6 +623,10 @@ article svg {
   font-size: 14px;
   color: var(--ink);
 }
+.room.live .arena-legend article[data-defeated="true"] {
+  filter: grayscale(1);
+  opacity: 0.62;
+}
 .snake-swatch {
   display: inline-block;
   flex: none;
@@ -684,6 +694,52 @@ article svg {
   width: auto;
   flex: 0 0 auto;
 }
+.room.live.host #arena-panel {
+  margin-bottom: 18px;
+}
+.room.live.host[data-phase="station"] #shared-arena {
+  height: clamp(260px, 36vh, 380px);
+  min-height: 260px;
+  max-height: 380px;
+  aspect-ratio: auto;
+}
+#station-primary-slot:empty {
+  display: none;
+}
+#station-primary-slot .station-primary {
+  width: auto;
+  min-width: 180px;
+  margin: 0;
+  padding: 12px 22px;
+  font-size: 15px;
+  white-space: normal;
+}
+#station-primary-slot .ceremony-actions {
+  max-width: 480px;
+  gap: 8px;
+}
+#station-primary-slot .ceremony-actions button {
+  flex: 1 1 auto;
+  width: auto;
+  margin: 0;
+  padding: 12px 18px;
+  font-size: 14px;
+}
+.room.live.host[data-phase="ceremony"] #shared-arena {
+  height: 260px;
+  min-height: 260px;
+  max-height: 260px;
+  aspect-ratio: auto;
+}
+.room.live.host #quiz .station-intro:has(+ .station-roster) {
+  padding: 14px 18px;
+}
+.room.live.host #quiz .station-intro h3 {
+  margin-top: 0;
+}
+.room.live.host #quiz .station-intro p:last-child {
+  margin-bottom: 0;
+}
 @media (max-width: 760px) {
   .room.live {
     width: 94%;
@@ -743,6 +799,16 @@ article svg {
   .host .arena-actions {
     flex: 1;
     min-width: 200px;
+  }
+  #station-primary-slot {
+    width: 100%;
+  }
+  #station-primary-slot .station-primary {
+    width: 100%;
+    min-width: 0;
+  }
+  .room.live.host[data-phase="station"] #shared-arena {
+    height: 260px;
   }
   .room.live.host #quiz .station-review-actions > .station-main {
     width: 100%;

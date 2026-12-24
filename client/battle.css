@@ -51,6 +51,18 @@
   max-height: 216px;
   margin: auto;
 }
+.battle .snake-defeated .snake-figure {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.battle .snake-defeated > text:first-child {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+.battle .battle-lives {
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
 .battle .float {
   animation: hoverBoss 2.4s ease-in-out infinite alternate;
   filter: drop-shadow(0 0 5px #ffffff4d);

@@ -49,6 +49,8 @@ export function stationSignature(q: QuizView, role: string) {
   const t = q.stationTask!;
   return JSON.stringify([
     q.station,
+    q.stationTitle,
+    q.stationCount,
     t.phase,
     t.revealed,
     t.active,
@@ -72,8 +74,9 @@ export function stationHTML(
   const t = q.stationTask!,
     host = role === "host",
     player = role === "player",
-    card = q.question;
-  let html = `<div class="station-top"><div><small>TRẠM ${q.station + 1} / 3</small><h2>${["⚡", "⚗️", "🌱"][q.station]} ${stations[q.station]}</h2></div><div class="station-time"><small>Thời gian trạm</small><time id="stationClock">--:--</time></div></div>`;
+    card = q.question,
+    title = q.stationTitle ?? stations[q.station] ?? `Trạm ${q.station + 1}`;
+  let html = `<div class="station-top"><div><small>TRẠM ${q.station + 1} / ${q.stationCount ?? 3}</small><h2>${["⚡", "⚗️", "🌱"][q.station] ?? "🔬"} ${esc(title)}</h2></div><div class="station-time"><small>Thời gian trạm</small><time id="stationClock">--:--</time></div></div>`;
   if (player) {
     html += `<div class="station-progress" aria-label="Tiến độ câu bắt buộc">${Array.from({ length: t.mandatoryTotal }, (_, i) => `<span class="${i < t.mandatoryDone ? "done" : t.active === i ? "current" : ""}">${i < t.mandatoryDone ? "✓" : i + 1}</span>`).join("")}<p>${Math.min(t.mandatoryDone, t.mandatoryTotal)}/${t.mandatoryTotal} câu bắt buộc</p></div>`;
     if (t.phase === "ready")
@@ -129,7 +132,7 @@ export function stationHTML(
         html += `<div class="station-myresult"><span>🐍</span><div><h3>${t.phase === "scored" ? "Đã chốt điểm" : "Cùng chữa bài"}</h3><p>Rắn của em có <b><span id="mySnakeLength">${p?.length ?? "…"}</span> đốt</b>${t.phase === "review" ? " · Cô đang kiểm tra kết quả." : ""}</p></div></div><div class="station-results">`;
         for (const item of t.items ?? []) {
           const a = item.mine;
-          html += `<details class="station-result ${a?.correct ? "correct" : a?.correct === false && !a.skipped ? "wrong" : ""}"><summary><span>${roles[item.role] || item.role} · ${esc(item.text)}</span><b>${status(a)}</b></summary><p><b>Bài của em:</b> ${esc(a?.value || (a?.skipped ? "Đã bỏ qua" : "Chưa nộp"))}</p>${solution(item, q.shown)}${t.phase === "scored" && a ? `<small>${a.points > 0 ? "+" : ""}${a.points} đốt${item.role === "recovery" && a.correct && !a.points ? " · Ôn tập, không đủ điều kiện nhận thưởng phục hồi" : ""}</small>` : ""}</details>`;
+          html += `<details class="station-result ${a?.correct ? "correct" : a?.correct === false && !a.skipped ? "wrong" : ""}"><summary><span>${roles[item.role] || item.role} · ${esc(item.text)}</span><b>${status(a)}</b></summary><p><b>Bài của em:</b> ${esc(a?.value || (a?.skipped ? "Đã bỏ qua" : "Chưa nộp"))}</p>${solution(item, q.shown)}${a && a.correct !== null ? `<small>${a.points > 0 ? "+" : ""}${a.points} đốt${item.role === "recovery" && a.correct && !a.points ? " · Ôn tập, không đủ điều kiện nhận thưởng phục hồi" : ""}</small>` : ""}</details>`;
         }
         html += `</div>`;
       }
@@ -137,7 +140,7 @@ export function stationHTML(
     return html;
   }
   if (t.phase === "ready") {
-    html += `<div class="station-intro"><h3>Chinh phục ${stations[q.station]}</h3><p>3 câu bắt buộc → 2 thử thách và 1 phục hồi tùy chọn → cùng chữa bài → đấu Boss.</p>${host ? action("start", "▶ Bắt đầu trạm", "", "primary station-main") : "<p>Chờ giáo viên bắt đầu.</p>"}</div>`;
+    html += `<div class="station-intro"><h3>Chinh phục ${esc(title)}</h3><p>3 câu bắt buộc → 2 thử thách và 1 phục hồi tùy chọn → cùng chữa bài → đấu Boss.</p>${host ? action("start", "▶ Bắt đầu trạm", "", "primary station-main") : "<p>Chờ giáo viên bắt đầu.</p>"}</div>`;
   } else if (t.phase === "working") {
     html += `<div class="station-intro"><h3>Cả lớp đang làm bài</h3><p>Các câu bắt buộc tự chuyển theo đồng hồ. Học sinh tự chọn các nhiệm vụ còn lại. Kết quả được giữ kín đến cuối trạm.</p>${host ? action("close", "Kết thúc trạm & chữa bài", "", "primary station-main") : ""}</div>`;
   }
@@ -150,24 +153,40 @@ export function stationHTML(
         : "<p>Chờ giáo viên công bố kết quả.</p>";
     else {
       if (host) {
-        html += `<div class="station-review-actions"><div><h3>${t.phase === "scored" ? "Điểm đã được chốt" : "Cùng chữa bài"}</h3><p>${q.pending ? `${q.pending} bài cần cô chấm trước khi chốt điểm.` : t.phase === "scored" ? "Sẵn sàng cùng cả lớp đấu Boss." : "Câu có đáp án đã được chấm tự động. Cô có thể chốt điểm cả trạm."}</p></div>${t.phase === "scored" ? action("boss", "Bắt đầu Boss", "", "primary station-main") : action("score", "Chốt điểm cả trạm", q.pending ? "disabled" : "", "primary station-main")}</div><label class="station-reveal"><input id="stationReveal" type="checkbox" ${q.shown.length ? "checked" : ""}>Hiện đáp án & lời giải trên màn hình học sinh</label>`;
+        html += `<div class="station-review-actions"><div><h3>${t.phase === "scored" ? "Đã hoàn tất chữa bài" : "Cùng chữa bài"}</h3><p>${q.pending ? `${q.pending} bài cần cô tích đúng/sai bên dưới. Rắn cập nhật ngay khi chấm.` : t.phase === "scored" ? "Sẵn sàng cùng cả lớp đấu Boss. Cô vẫn có thể điều chỉnh bài trước khi bắt đầu." : "Các câu có đáp án đã được chấm và cập nhật số đốt. Cô có thể hoàn tất chữa bài."}</p></div>${t.phase === "scored" ? action("boss", "Bắt đầu Boss", "", "primary station-main") : action("score", "Hoàn tất chữa bài", q.pending ? "disabled" : "", "primary station-main")}</div><label class="station-reveal"><input id="stationReveal" type="checkbox" ${q.shown.length ? "checked" : ""}>Hiện đáp án & lời giải cho cả lớp</label>`;
       }
       const papers = t.papers ?? [];
+      const manual = (paper: (typeof papers)[number]) =>
+        Object.values(paper.answers).some(
+          (a) =>
+            !a.exempt &&
+            !a.skipped &&
+            (a.correct === null || !!a.assessments?.length),
+        );
+      const rows = (paper: (typeof papers)[number], submittedOnly = false) =>
+        players
+          .filter((p) => !submittedOnly || !!paper.answers[p.id])
+          .map((p) => {
+            const a = paper.answers[p.id];
+            return `<div class="station-paper ${a?.correct === null ? "needs-grade" : ""}"><div><b>${esc(p.name)}</b><p>${esc(a?.value || (a?.skipped ? "Đã bỏ qua" : "Chưa nộp"))}</p><small>${status(a)}${a && a.correct !== null && !a.skipped ? ` · ${a.points > 0 ? "+" : ""}${a.points} đốt đã cập nhật` : ""}</small></div>${a && !a.skipped && !a.exempt ? `<div class="grading" aria-label="Chấm bài ${esc(p.name)}">${[true, false].map((correct) => action("grade", correct ? "✓ Đúng" : "✕ Sai", `data-target="${paper.index}" data-id="${esc(p.id)}" data-correct="${correct}" aria-pressed="${a.correct === correct}"`)).join("")}</div>` : ""}</div>`;
+          })
+          .join("");
+      if (host) {
+        const direct = papers.filter(manual);
+        if (direct.length)
+          html += `<section class="station-direct-grading"><h3>${q.pending ? "Bài cần cô chấm" : "Bài cô đã chấm"}</h3><p>Tích đúng hoặc sai. Số đốt của học sinh và rắn trong sân cập nhật ngay.</p>${direct.map((paper) => `<section class="station-manual-question" data-manual-question="${paper.index}"><header><small>${roles[paper.role] || paper.role}</small><h4>${esc(paper.text)}</h4></header>${solution(paper, q.shown)}${rows(paper, true)}</section>`).join("")}</section>`;
+      }
       if (!papers.length && role === "display")
         html += `<p>Cô đang chữa bài cùng cả lớp.</p>`;
       for (const paper of papers) {
+        if (host && manual(paper)) continue;
         const pending = Object.values(paper.answers).filter(
           (a) => a.correct === null && !a.skipped,
         ).length;
         html += `<details class="station-teacher-question" ${!host || pending ? "open" : ""}><summary><small>${roles[paper.role] || paper.role}</small><span>${esc(paper.text)}</span></summary>${solution(paper, q.shown)}`;
         if (host) {
-          if (!q.shown.length)
-            html += `<div class="station-private"><small>Đáp án riêng cho giáo viên</small>${solution(paper, ["answer", "explanation", "focus"])}</div>`;
           html += `<details class="station-grading" ${pending ? "open" : ""}><summary>${pending ? `${pending} bài cần chấm` : "Xem bài làm & điều chỉnh đặc biệt"}</summary>`;
-          for (const p of players) {
-            const a = paper.answers[p.id];
-            html += `<div class="station-paper"><div><b>${esc(p.name)}</b><p>${esc(a?.value || (a?.skipped ? "Đã bỏ qua" : "Chưa nộp"))}</p><small>${status(a)}</small></div>${t.phase !== "scored" && a && !a.skipped ? `<div class="grading">${[true, false].map((correct) => action("grade", correct ? "Đúng" : "Sai", `data-target="${paper.index}" data-id="${esc(p.id)}" data-correct="${correct}" aria-pressed="${a.correct === correct}"`)).join("")}</div>` : ""}</div>`;
-          }
+          html += rows(paper);
           html += `</details>`;
         }
         html += `</details>`;

@@ -1,5 +1,6 @@
 import { bounds, defaults, stations, type Rules } from "./shared.ts";
 import type { Card } from "./questions.ts";
+import { validBossRules } from "./boss.ts";
 export const roles = {
   common: "Chung",
   challenge: "Thử thách",
@@ -27,7 +28,20 @@ export type Config = {
   points: Record<Exclude<Role, "boss">, [number, number]>;
   boss: Rules[];
 };
-export type Game = { name: string; config: Config; items: Item[] };
+export type Stage = {
+  id: string;
+  title: string;
+  subject: number;
+  minutes: number;
+  boss: Rules;
+  items: Item[];
+};
+export type Game = {
+  name: string;
+  config: Config;
+  items: Item[];
+  stages?: Stage[];
+};
 export function standard(): Config {
   return {
     minutes: [15, 15, 15],
@@ -144,6 +158,52 @@ export function validate(g: Game, play = false): string {
   for (const [i, item] of g.items.entries()) {
     const e = issue(item);
     if (e) return "Câu " + (i + 1) + " · " + e;
+  }
+  if (g.stages !== undefined) {
+    if (
+      !Array.isArray(g.stages) ||
+      !g.stages.length ||
+      g.stages.length > 14 ||
+      new Set(g.stages.map((s) => s.id)).size !== g.stages.length
+    )
+      return "Bản đồ cần từ 1 đến 14 trạm có mã riêng.";
+    for (const stage of g.stages) {
+      if (
+        !stage ||
+        !text(stage.id, 60) ||
+        !/^[a-zA-Z0-9_-]+$/.test(stage.id) ||
+        !text(stage.title, 100) ||
+        !num(stage.subject, 0, 2) ||
+        !num(stage.minutes, 1, 120) ||
+        !validBossRules(stage.boss) ||
+        !Array.isArray(stage.items) ||
+        stage.items.length > 100
+      )
+        return "Cấu hình trạm không hợp lệ.";
+      for (const item of stage.items) {
+        const error = issue(item);
+        if (error || item.subject !== stage.subject)
+          return (
+            stage.title + " · " + (error || "Câu hỏi không đúng môn của trạm.")
+          );
+      }
+      if (play) {
+        const first = stage.items.findIndex((c) => c.role === "boss");
+        if (
+          first < 1 ||
+          stage.items.slice(first).length !== 3 ||
+          stage.items.slice(first).some((c) => c.role !== "boss")
+        )
+          return stage.title + " cần đúng 3 câu Boss đặt sau phần cá nhân.";
+        const recovery = stage.items.findIndex((c) => c.role === "recovery");
+        if (
+          recovery >= 0 &&
+          stage.items.slice(recovery).some((c) => c.role === "common")
+        )
+          return stage.title + " cần đặt phục hồi sau các câu chung.";
+      }
+    }
+    return "";
   }
   if (play)
     for (let i = 0; i < 3; i++) {

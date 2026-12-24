@@ -4,6 +4,7 @@ import {
   type Player,
   type QuizView,
   type Rules,
+  type Battle,
 } from "../shared.ts";
 import "./battle.css";
 
@@ -11,11 +12,23 @@ const bosses = ["Lõi Sấm", "Bọt Độc", "Mầm Gai"];
 const fields: Record<keyof typeof bounds, string> = {
   hp: "HP thủ công",
   damage: "Sát thương / câu đúng",
-  loss: "Đốt mất / câu sai",
+  loss: "Đốt mất lần sai thứ 1",
   bonus: "Đốt thưởng mỗi em",
   seconds: "Giây / câu",
 };
 const range = Array.from;
+const esc = (value: string) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+export function penaltySummary(b: Battle) {
+  const r = b.rules;
+  return b.wrongCounts
+    ? `Sai lần 1 −${r.loss}, lần 2 −${r.loss * 2}, lần 3 −${r.loss * 3} đốt · Tổng tối đa ${r.loss * 6} đốt · Bị hạ sau 3 lần sai`
+    : `Sai mất ${r.loss} đốt (tối đa ${r.maxLoss ?? 2}/trận)`;
+}
 const face = `<path fill="#121330" d="M-36 -10 Q0 1 36 -10 L31 12 Q0 23 -31 12Z"/>
 <path d="M-26 0l15 5m37-5L11 5" stroke="#fff69e" stroke-width="7" stroke-linecap="round"/>
 <path d="M-13 26 Q0 16 13 26" fill="none" stroke="#151534" stroke-width="5" stroke-linecap="round"/>`;
@@ -53,13 +66,18 @@ export function scene(q: QuizView, players: Player[], animate: boolean) {
         (i - (participants.length - 1) / 2) *
           Math.min(53, 146 / Math.max(1, participants.length - 1));
       const attacks = hit?.attackers.includes(p.id),
-        lost = hit?.losses[p.id];
-      const label = p.name.length > 13 ? p.name.slice(0, 12) + "…" : p.name;
-      return `<g transform="translate(0 ${y})" fill="${colors[p.skin]}">
+        lost = hit?.losses[p.id],
+        dead = b.defeated?.includes(p.id) ?? false,
+        mistakes = b.wrongCounts?.[p.id] ?? 0;
+      const label = esc(
+        p.name.length > 13 ? p.name.slice(0, 12) + "…" : p.name,
+      );
+      return `<g class="battle-snake ${dead ? "snake-defeated" : ""}" data-player-id="${p.id}" data-wrong="${mistakes}" transform="translate(0 ${y})" fill="${dead ? "#69718c" : colors[p.skin]}">
  <text x="4" y="5" font-size="16" font-weight="bold">${label}</text>
- <g class="${strike && attacks ? "lunge" : strike && lost ? "hurt" : ""}" style="--lift:${90 - y}px">
+ ${b.wrongCounts ? `<text class="battle-lives" x="4" y="23" font-size="11" fill="${dead ? "#a8aec3" : "#ff95af"}">${dead ? "✕ Trở lại ở trạm sau" : "Sai " + mistakes + "/3"}</text>` : ""}
+ <g class="snake-figure ${strike && attacks ? "lunge" : strike && lost ? "hurt" : ""}" style="--lift:${90 - y}px">
  ${range({ length: Math.min(5, p.length) }, (_, j) => `<circle cx="${189 - j * 12}" cy="${4 * Math.sin(j * 1.4)}" r="7" stroke="#101430" />`).join("")}
- <circle cx="204" r="12"/><circle cx="208" cy="-3" r="5" fill="white"/><circle cx="210" cy="-3" r="2.5" fill="#101430"/></g>
+ <circle cx="204" r="12"/>${dead ? '<path d="M202 -7l9 9m0 -9l-9 9" stroke="#e3e6f0" stroke-width="2.5"/>' : '<circle cx="208" cy="-3" r="5" fill="white"/><circle cx="210" cy="-3" r="2.5" fill="#101430"/>'}</g>
  <text x="234" y="6" font-weight="bold" font-size="17" fill="${lost ? "#ff8daa" : "#fff395"}">${attacks ? "⚡ " + r.damage : lost ? "−" + lost + " đốt" : ""}</text></g>`;
     })
     .join("");
@@ -77,5 +95,5 @@ export function scene(q: QuizView, players: Player[], animate: boolean) {
  ${done ? `<h3 class="outcome">${win ? "★ Chiến thắng! Cả đội +" + r.bonus + " đốt mỗi em" : "Chưa hạ được Boss · Còn " + b.hp + " HP"}</h3>` : b.hp === 0 ? "<p>Boss đã hết HP. Hãy hoàn thành các đòn kết thúc!</p>" : ""}`;
 }
 export function settings(r: Rules) {
-  return `<form id="battle-settings"><details><summary>Cài đặt Boss (nâng cao)</summary><label>Cách tính HP<select name="autoHP"><option value="1" ${r.autoHP !== false ? "selected" : ""}>Tự động theo kết quả của lớp</option><option value="0" ${r.autoHP === false ? "selected" : ""}>Đặt HP thủ công</option></select></label><div>${(Object.keys(fields) as (keyof typeof bounds)[]).map((k) => `<label>${fields[k]}<input type="number" name="${k}" min="${bounds[k][0]}" max="${bounds[k][1]}" value="${r[k]}" required></label>`).join("")}<label>Giới hạn mất đốt / trận<input type="number" name="maxLoss" min="0" max="20" value="${r.maxLoss ?? 2}" required></label></div><p>HP khóa khi bắt đầu. HP thủ công không vượt tổng sát thương khi cả lớp đúng đủ 3 câu. R bỏ qua câu phục hồi. Bỏ trống bài không mất đốt.</p></details><button class="primary">Bắt đầu Boss · Mở câu 1</button></form>`;
+  return `<form id="battle-settings"><details><summary>Cài đặt Boss (nâng cao)</summary><label>Cách tính HP<select name="autoHP"><option value="1" ${r.autoHP !== false ? "selected" : ""}>Tự động theo kết quả của lớp</option><option value="0" ${r.autoHP === false ? "selected" : ""}>Đặt HP thủ công</option></select></label><div>${(Object.keys(fields) as (keyof typeof bounds)[]).map((k) => `<label>${fields[k]}<input type="number" name="${k}" min="${bounds[k][0]}" max="${bounds[k][1]}" value="${r[k]}" required></label>`).join("")}</div><p>Mất đốt theo lần sai 1×, 2×, 3× mức phạt đầu tiên, mặc định −1, −2, −3. Sai đủ 3 lần bị hạ và trở lại ở trạm sau với số đốt còn lại. Thân luôn giữ tối thiểu 1 đốt.</p><p>HP khóa khi bắt đầu. HP thủ công không vượt tổng sát thương khi cả lớp đúng đủ 3 câu. R bỏ qua câu phục hồi. Bỏ trống bài không mất đốt và không tăng lượt sai.</p></details><button class="primary">Bắt đầu Boss · Mở câu 1</button></form>`;
 }

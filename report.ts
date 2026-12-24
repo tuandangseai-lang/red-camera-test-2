@@ -9,6 +9,7 @@ import type {
 } from "./report-types.ts";
 
 export type ReportSource = {
+  completedStations?: number[];
   bank: Item[][];
   answers: Record<string, Submission>[];
   config: Config;
@@ -77,7 +78,9 @@ export function buildReport(
   teacher: boolean,
   id: string,
 ): GameReport {
-  const all = entries(q);
+  const all = entries(q).filter(
+    (e) => !q.completedStations || q.completedStations.includes(e.station),
+  );
   const paper = (e: Entry, pid: string) => q.answers[e.ordinal]?.[pid];
   const eligible = (station: number, pid: string) =>
     all.some(
@@ -107,67 +110,74 @@ export function buildReport(
   });
   const full = people
     .map((p) => {
-      const stations = q.bank.map((_, station) => {
-        const m: StationResult = {
-          ...empty(),
-          station,
-          points: 0,
-          bossWon: bosses[station].won,
-        };
-        for (const e of all.filter((e) => e.station === station)) {
-          const a = paper(e, p.id),
-            right = a?.correct === true;
-          if (e.item.role !== "recovery" && !a?.exempt) {
-            m.firstTotal++;
-            m.firstCorrect += Number(right);
+      const stations = q.bank
+        .map((_, station) => {
+          const m: StationResult = {
+            ...empty(),
+            station,
+            points: 0,
+            bossWon: bosses[station].won,
+          };
+          for (const e of all.filter((e) => e.station === station)) {
+            const a = paper(e, p.id),
+              right = a?.correct === true;
+            if (e.item.role !== "recovery" && !a?.exempt) {
+              m.firstTotal++;
+              m.firstCorrect += Number(right);
+            }
+            if (!a) m.missed++;
+            else if (a.correct === false && !a.exempt) m.wrong++;
+            else if (a.correct === null && !a.exempt) m.pending++;
+            if (e.item.role === "recovery" && right) {
+              m.recoveryCorrect++;
+              m.recoveryEarned += Number(eligible(station, p.id));
+            }
+            if (e.item.role === "challenge") {
+              m.challengeTotal++;
+              m.challengeCorrect += Number(right);
+            }
+            if (e.item.role === "boss" && right)
+              m.bossDamage +=
+                bosses[station].damage === 0
+                  ? 0
+                  : (q.battles[station]?.rules ?? q.config.boss[station])
+                      .damage;
+            m.points += a?.points ?? 0;
           }
-          if (!a) m.missed++;
-          else if (a.correct === false && !a.exempt) m.wrong++;
-          else if (a.correct === null && !a.exempt) m.pending++;
-          if (e.item.role === "recovery" && right) {
-            m.recoveryCorrect++;
-            m.recoveryEarned += Number(eligible(station, p.id));
-          }
-          if (e.item.role === "challenge") {
-            m.challengeTotal++;
-            m.challengeCorrect += Number(right);
-          }
-          if (e.item.role === "boss" && right)
-            m.bossDamage +=
-              bosses[station].damage === 0
-                ? 0
-                : (q.battles[station]?.rules ?? q.config.boss[station]).damage;
-          m.points += a?.points ?? 0;
-        }
-        if (
-          m.bossWon &&
-          (!q.battles[station]?.roster ||
-            q.battles[station].roster!.includes(p.id))
-        )
-          m.points += (
-            q.battles[station]?.rules ?? q.config.boss[station]
-          ).bonus;
-        const historic = all
-          .filter(
-            (e) =>
-              e.station === station &&
-              q.rounds?.[String(e.ordinal)]?.publishedAt,
+          if (
+            m.bossWon &&
+            (!q.battles[station]?.roster ||
+              q.battles[station].roster!.includes(p.id))
           )
-          .sort((a, b) => b.index - a.index)
-          .find(
-            (e) => q.rounds?.[String(e.ordinal)]?.lengths?.[p.id] !== undefined,
-          );
-        if (historic)
-          m.finalLength = q.rounds![String(historic.ordinal)].lengths![p.id];
-        for (const review of q.reviews ?? []) {
-          const a = review.answers[p.id];
-          if (review.station === station && review.step === "result" && a) {
-            m.reviewTotal++;
-            m.reviewCorrect += Number(a.correct === true);
+            m.points += (
+              q.battles[station]?.rules ?? q.config.boss[station]
+            ).bonus;
+          const historic = all
+            .filter(
+              (e) =>
+                e.station === station &&
+                q.rounds?.[String(e.ordinal)]?.publishedAt,
+            )
+            .sort((a, b) => b.index - a.index)
+            .find(
+              (e) =>
+                q.rounds?.[String(e.ordinal)]?.lengths?.[p.id] !== undefined,
+            );
+          if (historic)
+            m.finalLength = q.rounds![String(historic.ordinal)].lengths![p.id];
+          for (const review of q.reviews ?? []) {
+            const a = review.answers[p.id];
+            if (review.station === station && review.step === "result" && a) {
+              m.reviewTotal++;
+              m.reviewCorrect += Number(a.correct === true);
+            }
           }
-        }
-        return m;
-      });
+          return m;
+        })
+        .filter(
+          (s) =>
+            !q.completedStations || q.completedStations.includes(s.station),
+        );
       const metrics = empty();
       for (const key of Object.keys(metrics) as (keyof Metrics)[])
         metrics[key] = stations.reduce((n, s) => n + s[key], 0);
@@ -202,7 +212,9 @@ export function buildReport(
     code,
     generatedAt: Date.now(),
     initial: q.config.initial,
-    bosses,
+    bosses: bosses.filter(
+      (b) => !q.completedStations || q.completedStations.includes(b.station),
+    ),
     players: full.map((p) =>
       teacher || p.id === id
         ? p

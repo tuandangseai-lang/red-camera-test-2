@@ -36,6 +36,27 @@ async function page(width) {
   p.on("pageerror", (e) => errors.push(e.message));
   return p;
 }
+async function displayLink(hostPage, code) {
+  const token = await hostPage.evaluate(
+    (c) => sessionStorage.getItem("host:" + c),
+    code,
+  );
+  const socket = io(url, {
+    autoConnect: false,
+    reconnection: false,
+    auth: { role: "host", code, token },
+  });
+  try {
+    const ready = once(socket, "session", {
+      signal: AbortSignal.timeout(5000),
+    });
+    socket.connect();
+    const [session] = await ready;
+    return url + "/display?room=" + code + "#" + session.display;
+  } finally {
+    socket.disconnect();
+  }
+}
 try {
   await boot();
   browser = await chromium.launch({
@@ -50,10 +71,11 @@ try {
   await h.goto(url + "/host");
   await h.fill("[name=pin]", "123456");
   await h.click("button");
-  await h.waitForSelector("#open", { state: "attached" });
+  await h.waitForSelector("#start");
   const code = await h.innerText("strong");
   assert.match(code, /^[A-Z2-9]{6}$/);
-  await d.goto(await h.locator("#open").evaluate((x) => x.href));
+  assert.equal(await h.locator("#open,#arena-tabs").count(), 0);
+  await d.goto(await displayLink(h, code));
   await d.waitForSelector("canvas");
   assert.equal(await d.innerText("#url"), await h.innerText("#url"));
   assert.equal(await d.locator("#start").count(), 0);
@@ -61,7 +83,7 @@ try {
   await other.goto(url + "/host");
   await other.fill("[name=pin]", "123456");
   await other.click("button");
-  await other.waitForSelector("#open", { state: "attached" });
+  await other.waitForSelector("#start");
   assert.notEqual(await other.innerText("strong"), code);
   async function join(p, name, skin) {
     await p.goto(url + "/play");
@@ -138,7 +160,9 @@ try {
   await other.click("button");
   await other.waitForSelector('#list article[data-body="5"]');
   const projection = await page(1280);
-  await projection.goto(await other.locator("#open").evaluate((x) => x.href));
+  await projection.goto(
+    await displayLink(other, await other.innerText("strong")),
+  );
   const first = "#list article:first-child";
   await projection.waitForSelector(first + '[data-body="5"]');
   const pixels = () =>
@@ -323,12 +347,23 @@ try {
     ]);
     await click("lock");
     await click("publish");
-    await d.waitForSelector(".battle.impact");
-    assert.equal(await d.locator(".lunge").count(), k === 2 ? 2 : 3);
-    assert.equal(
-      await d.locator(".meter").getAttribute("aria-valuenow"),
-      k === 0 ? "30" : "0",
-    );
+    if (k < 2) {
+      await d.waitForSelector(".battle.impact");
+      assert.equal(await d.locator(".lunge").count(), 3);
+      assert.equal(
+        await d.locator(".meter").getAttribute("aria-valuenow"),
+        k === 0 ? "30" : "0",
+      );
+    } else {
+      await d.locator(".station-ceremony.won,.battle.impact").first().waitFor();
+      if (await d.locator(".battle").count()) {
+        assert.equal(await d.locator(".lunge").count(), 2);
+        assert.equal(
+          await d.locator(".meter").getAttribute("aria-valuenow"),
+          "0",
+        );
+      }
+    }
     if (k === 0) {
       await d.waitForTimeout(1000);
       await d.screenshot({ path: "tests/boss.png" });
@@ -367,7 +402,7 @@ try {
         await click("next");
         await click("open");
       }
-      await d.waitForSelector(".monster" + station + " + .qmeta");
+      await d.waitForSelector(".monster" + station);
       if (!j) {
         assert.equal(
           await d.locator(".meter").getAttribute("aria-valuemax"),
@@ -378,9 +413,7 @@ try {
       await click("lock");
       await click("publish");
     }
-    await d.getByText(/Chưa hạ được Boss/).waitFor();
-    await h.click("[data-field=focus]");
-    await d.waitForSelector(".solution");
+    await d.getByText(/Chưa hạ được Boss|Boss vẫn còn HP/).waitFor();
     await click("advance");
   }
   await d

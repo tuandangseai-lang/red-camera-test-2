@@ -5,12 +5,14 @@ import { unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
 import { sample } from "../library.ts";
+import { io } from "socket.io-client";
+import { DatabaseSync } from "node:sqlite";
 
 const url = "http://127.0.0.1:3217";
 const file = "data/simple-ui-" + randomUUID() + ".sqlite";
 const errors = [];
 const cards = sample(true).items.filter((item) => item.subject === 0);
-let server, browser;
+let server, browser, observer;
 
 async function overflow(pages, label) {
   for (const page of pages)
@@ -114,7 +116,25 @@ try {
   await host.locator("#start").waitFor();
   const code = await host.locator("strong").innerText();
   assert.match(code, /^[A-Z2-9]{6}$/);
-  await display.goto(await host.locator("#open").evaluate((a) => a.href));
+  assert.equal(
+    await host.locator("#open,#screen-options,#arena-tabs").count(),
+    0,
+  );
+  observer = io(url, {
+    autoConnect: false,
+    auth: {
+      role: "host",
+      code,
+      token: await host.evaluate(
+        (code) => sessionStorage.getItem("host:" + code),
+        code,
+      ),
+    },
+  });
+  const sessionReady = once(observer, "session");
+  observer.connect();
+  const [session] = await sessionReady;
+  await display.goto(url + "/display?room=" + code + "#" + session.display);
   await display.locator("#roomQR").waitFor();
   for (const [i, pupil] of pupils.entries()) {
     await pupil.goto(url + "/play?code=" + code);
@@ -126,16 +146,13 @@ try {
   await host.getByText("3/3 trực tuyến").waitFor();
   await host.click("#start");
   await host.locator('[data-station="start"]').waitFor();
-  assert.equal(
-    await host.locator("main").getAttribute("data-view"),
-    "questions",
-  );
+  assert.equal(await host.locator("main").getAttribute("data-view"), "single");
   await host.locator('[data-station="start"]').click();
   await host
-    .locator('main[data-station-phase="working"][data-view="arena"]')
+    .locator('main[data-station-phase="working"][data-view="single"]')
     .waitFor();
   await display
-    .locator('main[data-station-phase="working"][data-view="arena"]')
+    .locator('main[data-station-phase="working"][data-view="single"]')
     .waitFor();
   await Promise.all(
     pupils.map((pupil) => pupil.locator("#stationResponse").waitFor()),
@@ -143,7 +160,9 @@ try {
   assert.equal(await host.locator("#shared-arena").count(), 1);
   assert.equal(await host.locator("#list canvas").count(), 0);
   assert.equal(await host.locator("#list article").count(), 3);
-  const endButton = await host.locator("#station-end").boundingBox();
+  assert(await host.locator("#quiz").isVisible());
+  assert(await host.locator("#arena-panel").isVisible());
+  const endButton = await host.locator('[data-station="close"]').boundingBox();
   assert(
     endButton.y + endButton.height < host.viewportSize().height,
     "teacher's main control stays in view",
@@ -185,7 +204,8 @@ try {
   }
   await choose(pupils[0], 3);
   await answer(pupils[0], cards[3]);
-  await skip(pupils[0], 4);
+  await choose(pupils[0], 4);
+  await answer(pupils[0], cards[4]);
   await choose(pupils[0], 5);
   await answer(pupils[0], cards[5]);
   await skip(pupils[1], 3);
@@ -195,17 +215,15 @@ try {
   for (const target of [3, 4, 5]) await skip(pupils[2], target);
   await host.reload();
   await host
-    .locator('main[data-station-phase="working"][data-view="arena"]')
+    .locator('main[data-station-phase="working"][data-view="single"]')
     .waitFor();
   await lengths(host, [5, 5, 5]);
-  await host.locator('[data-arena-tab="questions"]').click();
   await host.locator(".station-roster").waitFor();
-  await host.locator('[data-arena-tab="arena"]').click();
-  await host.click("#station-end");
+  await host.locator('[data-station="close"]').click();
   await Promise.all(
     [host, display].map((page) =>
       page
-        .locator('main[data-station-phase="review"][data-view="questions"]')
+        .locator('main[data-station-phase="review"][data-view="single"]')
         .waitFor(),
     ),
   );
@@ -214,8 +232,26 @@ try {
   );
   assert.equal(await pupils[0].locator(".station-result.correct").count(), 5);
   assert.equal(await pupils[1].locator(".station-result.wrong").count(), 3);
-  const reviewText = await host.locator(".station-review-actions > div").boundingBox();
-  assert(reviewText.width > 250, "teacher review text has readable width beside the score button");
+  await lengths(host, [10, 6, 5]);
+  const directGrade = host
+    .locator('[data-station="grade"][data-target="4"][data-correct="true"]')
+    .filter({ visible: true })
+    .first();
+  await directGrade.waitFor();
+  assert(await directGrade.isVisible(), "essay grade buttons appear directly");
+  await directGrade.click();
+  await Promise.all(pages.map((page) => lengths(page, [12, 6, 5])));
+  await pupils[0]
+    .locator("#self")
+    .getByText(/12 đốt/)
+    .waitFor();
+  const reviewText = await host
+    .locator(".station-review-actions > div")
+    .boundingBox();
+  assert(
+    reviewText.width > 250,
+    "teacher review text has readable width beside the score button",
+  );
   await host.locator("#stationReveal").uncheck();
   await pupils[0].waitForFunction(
     () => document.querySelectorAll(".station-solution").length === 0,
@@ -228,7 +264,7 @@ try {
   await host.screenshot({ path: "tests/simple-review.png", fullPage: true });
   await host.locator('[data-station="score"]').click();
   await host.locator('[data-station="boss"]').waitFor();
-  await lengths(host, [10, 6, 5]);
+  await lengths(host, [12, 6, 5]);
   await pupils[0].locator(".station-result").nth(5).locator("summary").click();
   await pupils[1].locator(".station-result").nth(5).locator("summary").click();
   assert.match(
@@ -257,6 +293,18 @@ try {
   );
   await overflow(pages, "boss");
   for (let question = 0; question < 3; question++) {
+    await host.locator('[data-op="lock"]').waitFor();
+    assert.equal(
+      await host.locator(".solution").count(),
+      0,
+      "teacher screen keeps answers hidden while accepting submissions",
+    );
+    assert.equal(
+      await host
+        .getByText("Gợi ý riêng cho giáo viên", { exact: true })
+        .count(),
+      0,
+    );
     await Promise.all(
       pupils.map((pupil) =>
         answer(pupil, cards[6 + question], true, "#response"),
@@ -276,31 +324,145 @@ try {
         await host.locator('[role="meter"]').getAttribute("aria-valuenow"),
         "0",
       );
-      await lengths(host, [10, 6, 5]);
+      await lengths(host, [12, 6, 5]);
       assert.match(await host.locator("#quiz").innerText(), /đòn kết thúc/i);
     }
     if (question < 2) await host.locator('[data-op="next"]').click();
   }
-  await lengths(host, [12, 8, 7]);
+  await lengths(host, [14, 8, 7]);
+  await host.locator(".station-ceremony.won").waitFor();
+  assert.match(
+    await host.locator(".ceremony-badge.warrior").innerText(),
+    /An, Bình, Chi/,
+  );
+  assert.match(await host.locator(".ceremony-badge.king").innerText(), /An/);
+  assert(await host.locator('[data-op="finish-stations"]').isVisible());
   await host.screenshot({ path: "tests/simple-boss.png", fullPage: true });
   await Promise.all(
-    [display, ...pupils].map((page) => lengths(page, [12, 8, 7])),
+    [display, ...pupils].map((page) => lengths(page, [14, 8, 7])),
   );
   await host.locator('[data-op="advance"]').click();
   await host.locator('[data-station="start"]').waitFor();
   assert.match(await host.locator("#station-title").innerText(), /Hóa học/);
-  await lengths(host, [12, 8, 7]);
+  await lengths(host, [14, 8, 7]);
   await pupils[0].reload();
   await pupils[0]
     .locator("#self")
-    .getByText(/12 đốt/)
+    .getByText(/14 đốt/)
+    .waitFor();
+  pupils[0].once("dialog", (dialog) => dialog.dismiss());
+  await pupils[0].locator("#leave-player").click();
+  assert.match(
+    pupils[0].url(),
+    /room=/,
+    "cancelling exit keeps current session",
+  );
+  await pupils[0]
+    .locator("#self")
+    .getByText(/14 đốt/)
     .waitFor();
   await overflow(pages, "next station");
+  await host.locator('[data-station="start"]').click();
+  await host.locator('[data-station="close"]').waitFor();
+  await host.locator('[data-station="close"]').click();
+  await host.locator('[data-station="score"]').waitFor();
+  await host.locator('[data-station="score"]').click();
+  await host.locator('[data-station="boss"]').click();
+  const chemistry = sample(true).items.filter((item) => item.subject === 1);
+  for (let question = 0; question < 3; question++) {
+    await host.locator('[data-op="lock"]').waitFor();
+    await Promise.all(
+      pupils.map((pupil, i) =>
+        answer(pupil, chemistry[6 + question], i !== 2, "#response"),
+      ),
+    );
+    await host.locator('[data-op="lock"]').click();
+    await host
+      .locator(question === 2 ? '[data-op="advance"]' : '[data-op="next"]')
+      .waitFor();
+    if (question < 2) {
+      await lengths(host, question === 0 ? [14, 8, 6] : [14, 8, 4]);
+      await host.locator('[data-op="next"]').click();
+    }
+  }
+  await host.locator(".station-ceremony").waitFor();
+  await lengths(host, [16, 10, 3]);
+  assert.match(
+    await host.locator('.ceremony-rank-row[data-defeated="true"]').innerText(),
+    /Chi.*Bị hạ/s,
+  );
+  assert.equal(
+    await host.locator("#shared-arena").getAttribute("data-snakes"),
+    "2",
+  );
+  await host.screenshot({ path: "tests/simple-defeated.png", fullPage: true });
+  await host.locator('[data-op="advance"]').click();
+  await host.locator('[data-station="start"]').waitFor();
+  await lengths(host, [16, 10, 3]);
+  assert.equal(
+    await host.locator("#shared-arena").getAttribute("data-snakes"),
+    "3",
+    "defeated snake returns at next station",
+  );
+  assert.equal(
+    await host.locator('.arena-legend [data-defeated="true"]').count(),
+    0,
+  );
+  const audit = new DatabaseSync(file);
+  const historyBefore = JSON.parse(
+    audit.prepare("SELECT data FROM quizzes WHERE code=?").get(code).data,
+  );
+  pupils[0].once("dialog", (dialog) => dialog.accept());
+  await pupils[0].locator("#leave-player").click();
+  await pupils[0].waitForURL(url + "/play");
+  const departed = audit
+    .prepare("SELECT length,score,active FROM players WHERE code=? AND name=?")
+    .get(code, "An");
+  assert.deepEqual({ ...departed }, { length: 5, score: 0, active: 0 });
+  const historyAfter = JSON.parse(
+    audit.prepare("SELECT data FROM quizzes WHERE code=?").get(code).data,
+  );
+  assert.deepEqual(
+    historyAfter.answers,
+    historyBefore.answers,
+    "explicit exit cannot erase answer history",
+  );
+  assert.deepEqual(
+    historyAfter.ceremonies,
+    historyBefore.ceremonies,
+    "completed results remain in session",
+  );
+  audit.close();
+  const oldRoomJoin = await fetch(url + "/api/join", {
+    method: "POST",
+    headers: { Origin: url, "Content-Type": "application/json" },
+    body: JSON.stringify({ code, name: "An", skin: 0 }),
+  });
+  assert.equal(
+    oldRoomJoin.status,
+    400,
+    "cannot re-enter ongoing locked room to replay scored questions",
+  );
+  const freshResponse = await fetch(url + "/api/rooms", {
+    method: "POST",
+    headers: { Origin: url, "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "123456", legacy: true }),
+  });
+  assert.equal(freshResponse.status, 200);
+  const fresh = await freshResponse.json();
+  await pupils[0].goto(url + "/play?code=" + fresh.code);
+  await pupils[0].fill("[name=name]", "An");
+  await pupils[0].locator("form > button").click();
+  await pupils[0]
+    .locator("#self")
+    .getByText(/0 điểm · 5 đốt/)
+    .waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS simple classroom flow in 5 isolated browser contexts: independent mandatory questions, optional tasks/skip, hidden answers, review toggle, recovery eligibility, score once, direct Boss start, 3 Boss questions and finisher, reward once, shared arena, responsive layouts, host/player reload, persistent next-station lengths",
+    "PASS single teacher screen in 5 isolated contexts: no display links/tabs, hidden Boss answers, direct essay growth, themed ceremonies, progressive loss1/2/3, defeat and return next station, reload/continuous lengths, explicit exit and fresh-room reset without replay",
   );
 } finally {
+  observer?.disconnect();
   if (browser) await browser.close();
   if (server && server.exitCode === null) {
     server.kill();

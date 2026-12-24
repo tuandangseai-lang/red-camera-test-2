@@ -99,9 +99,9 @@ assert.equal(frozen.battle.hp, snapshot.hp);
 assert.equal(frozen.deltas.newcomer, undefined);
 assert.deepEqual(snapshot, snapshotBefore);
 
-// One paper, including a multi-part response, produces at most one penalty per question.
+// One paper, including a multi-part response, increments the wrong counter only once.
 let battle = computeBoss(input(3, 0));
-let lengths = { p0: 5, p1: 2, p2: 1 };
+let lengths = { p0: 20, p1: 2, p2: 1 };
 for (let turn = 0; turn < 3; turn++) {
   const result = resolveBoss(
     battle,
@@ -109,7 +109,7 @@ for (let turn = 0; turn < 3; turn++) {
     lengths,
     turn === 2,
   );
-  assert.equal(result.deltas.p0, turn < 2 ? -1 : 0);
+  assert.equal(result.deltas.p0, -(turn + 1));
   assert.equal(result.deltas.p1, turn === 0 ? -1 : 0);
   assert.equal(result.deltas.p2, 0);
   lengths = Object.fromEntries(
@@ -119,10 +119,45 @@ for (let turn = 0; turn < 3; turn++) {
     ]),
   );
   battle = result.battle;
+  assert.equal(battle.wrongCounts.p0, turn + 1);
+  assert.equal(battle.resolvedQuestions, turn + 1);
+  assert.equal(battle.defeated.includes("p0"), turn === 2);
 }
-assert.deepEqual(lengths, { p0: 3, p1: 1, p2: 1 });
-assert.deepEqual(battle.lossUsed, { p0: 2, p1: 1, p2: 0 });
+assert.deepEqual(lengths, { p0: 14, p1: 1, p2: 1 });
+assert.deepEqual(battle.lossUsed, { p0: 6, p1: 1, p2: 0 });
+assert.deepEqual(battle.wrongCounts, { p0: 3, p1: 3, p2: 3 });
+assert.deepEqual(battle.defeated, ["p0", "p1", "p2"]);
 assert.equal(battle.rewarded, false);
+const settled = structuredClone(battle);
+const repeated = resolveBoss(
+  battle,
+  { p0: paper(false), p1: paper(true), p2: paper(false) },
+  lengths,
+  true,
+);
+assert.deepEqual(repeated.deltas, { p0: 0, p1: 0, p2: 0 });
+assert.deepEqual(
+  repeated.battle,
+  settled,
+  "fourth settlement cannot repeat penalties or damage",
+);
+const nextBoss = computeBoss(input(3, 0));
+assert.deepEqual(
+  nextBoss.wrongCounts,
+  { p0: 0, p1: 0, p2: 0 },
+  "new station resets wrong counters",
+);
+assert.deepEqual(
+  nextBoss.defeated,
+  [],
+  "defeated players return at the new station",
+);
+assert.equal(nextBoss.resolvedQuestions, 0);
+assert.deepEqual(
+  lengths,
+  { p0: 14, p1: 1, p2: 1 },
+  "starting a new Boss never resets accumulated lengths",
+);
 
 // Missing answers, technical exemptions and unassessed work do not create penalties.
 battle = computeBoss(input(3, 0));
@@ -135,8 +170,20 @@ const neutral = resolveBoss(
 assert.deepEqual(neutral.deltas, { p0: 0, p1: 0, p2: 0 });
 assert.deepEqual(neutral.battle.last.losses, {});
 assert.equal(neutral.battle.hp, battle.hp);
+assert.deepEqual(neutral.battle.wrongCounts, { p0: 0, p1: 0, p2: 0 });
+assert.deepEqual(neutral.battle.defeated, []);
 
-// Custom damage, loss, cap, bonus and manual HP remain bounded and editable.
+// Correct and technical outcomes do not erase or increment prior wrong turns.
+let mixed = computeBoss(input(1, 0));
+mixed = resolveBoss(mixed, { p0: paper(false) }, { p0: 20 }, false).battle;
+mixed = resolveBoss(mixed, { p0: paper(true) }, { p0: 19 }, false).battle;
+assert.equal(mixed.wrongCounts.p0, 1);
+const finalMixed = resolveBoss(mixed, { p0: paper(false) }, { p0: 19 }, true);
+assert.equal(finalMixed.deltas.p0, -2);
+assert.equal(finalMixed.battle.wrongCounts.p0, 2);
+assert.deepEqual(finalMixed.battle.defeated, []);
+
+// Custom damage, first-error loss, bonus and manual HP remain bounded and editable.
 for (const damage of [1, 7, 10, 25, 999]) {
   const dynamic = computeBoss(input(3, 15, 15, { damage }));
   assert.equal(dynamic.hp, 7 * damage);
@@ -155,14 +202,34 @@ const capped = resolveBoss(
   { p0: 10 },
   false,
 );
-assert.equal(capped.deltas.p0, -2);
+assert.equal(
+  capped.deltas.p0,
+  -9,
+  "legacy maxLoss is ignored by new progressive Battles",
+);
 const noPenalty = resolveBoss(
-  computeBoss(input(1, 0, 5, { maxLoss: 0 })),
+  computeBoss(input(1, 0, 5, { loss: 0 })),
   { p0: paper(false) },
   { p0: 10 },
   false,
 );
 assert.equal(noPenalty.deltas.p0, 0);
+assert.equal(
+  noPenalty.battle.wrongCounts.p0,
+  1,
+  "zero body-loss still records one wrong turn",
+);
+const legacyCap = resolveBoss(
+  { rules: { ...defaults, loss: 9, maxLoss: 2 }, hp: 60 },
+  { p0: paper(false) },
+  { p0: 10 },
+  false,
+);
+assert.equal(
+  legacyCap.deltas.p0,
+  -2,
+  "persisted legacy Battles retain their fixed penalty cap",
+);
 const earlyWin = computeBoss(
   input(1, 0, 5, { autoHP: false, hp: 1, bonus: 4 }),
 );
@@ -203,5 +270,5 @@ assert.match(validate({ name: "Bộ game", config, items: [] }), /Boss/);
 config.boss = [legacy, legacy, legacy];
 assert.equal(validate({ name: "Bộ game", config, items: [] }), "");
 console.log(
-  `Boss math passed: ${cases} class/result combinations, thresholds, frozen roster, cap/floor, exemptions, bonus once, config validation.`,
+  `Boss math passed: ${cases} class/result combinations, thresholds, frozen roster, progressive1/2/3, defeat after3, floor, exemptions, station reset, bonus once, config validation.`,
 );

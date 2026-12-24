@@ -14,17 +14,17 @@ Ngày kiểm thử 24/12/2026. Mã được biên dịch bằng TypeScript và V
 | Chọn/bỏ qua câu tự chọn | Hai thử thách và một phục hồi có trạng thái riêng, không cần giáo viên mở từng câu                         |
 | Đồng hồ và tải lại      | Giữ mốc hết giờ trạm và câu riêng; hết giờ câu chung tự chuyển câu, hết giờ trạm khóa toàn bộ              |
 | Giữ kín kết quả         | Trong lúc làm không phát đáp án, đúng/sai hay điểm cho Player; không phát bài riêng qua Display            |
-| Chữa và chốt một lần    | Toàn bộ điểm giữ nguyên trước chốt trạm; tự luận chưa chấm chặn chốt điểm và Boss                          |
+| Chữa và chốt một lần    | Điểm tự chấm cộng khi chữa bài; bài cần chấm hiện trực tiếp, tích đúng/sai cập nhật ngay                          |
 | Phục hồi                | Học sinh đúng đủ 3 câu chung được 0 đốt phục hồi; em sai hoặc bỏ lỡ được +1 khi phục hồi đúng              |
 | Ghi dữ liệu thất bại    | Giả lập lỗi giữa lúc chốt trạm; trạng thái và điểm cùng rollback, thử lại chỉ cộng một lần                 |
 | R trước Boss            | Chỉ đếm các lượt chung/thử thách đã mở của đội hình đã khóa, bỏ phục hồi và câu chưa chọn                  |
 | HP động                 | 261 tổ hợp kết quả với N = 1, 2, 3, 5, 10, 30; kiểm tra mốc R = 50%, 80%, mẫu số 0 và làm tròn             |
 | Khả năng thắng          | Mọi tổ hợp đều hạ Boss nếu cả lớp đúng đủ 3 câu; kiểm tra cả sát thương tùy chỉnh                          |
 | HP thủ công             | Từ chối HP vượt tổng sát thương tối đa của cả lớp trong 3 câu                                              |
-| Phạt và lỗi kỹ thuật    | Tối đa 2 đốt/trận theo mặc định, thân tối thiểu 1; miễn phạt không trừ và có thể hoàn lại đúng phần đã trừ |
+| Phạt và lỗi kỹ thuật    | Phạt tăng 1/2/3, thân tối thiểu 1; sai đủ ba bị hạ; miễn phạt hoàn lại phần đã trừ và cập nhật vinh danh |
 | Boss hết HP sớm         | Không âm HP, vẫn đủ 3 câu; thưởng cuối trận một lần, từ chối chốt lặp                                      |
 | Khóa câu Boss           | Khóa tay hoặc hết giờ tự công bố và áp dụng đòn đánh khi không còn bài chờ chấm                            |
-| Chuyển trạm             | Giữ điểm, độ dài và lịch sử; Boss thua vẫn được sang trạm; tổng kết sau đủ 3 trạm                          |
+| Chuyển trạm             | Giữ điểm và lịch sử; rắn bị hạ trở lại với thân còn lại; có thể tổng kết sau một trạm                          |
 | Tương thích phòng cũ    | Các bài hồi quy dùng chế độ legacy riêng, không đổi chế độ mặc định của phòng mới                          |
 
 Các kiểm tra backend mới không thay thế thử nghiệm 5 phiên trình duyệt của giao diện mới. Phần bên dưới ghi lại phạm vi và kịch bản hồi quy trình duyệt; cần chạy lại sau mỗi bản build có thay đổi giao diện.
@@ -86,3 +86,5 @@ Lệnh test gồm boss.mjs, self-flow.mjs, stations.mjs, report.mjs, review.mjs,
 Cần đối chiếu bản cập nhật với website sau khi phát hành, thử mạng và thiết bị vật lý tại SE trước buổi học chính thức. Chưa đo năng lực phục vụ lớp lớn hoặc nhiều lớp đồng thời. Phiên đăng nhập hiện gắn với tab, tải lại giữ phiên nhưng đóng tab hoặc đổi máy chưa có quy trình ghép lại. Báo cáo phải xuất trước khi đóng phòng và trước thời hạn dọn dữ liệu 7 ngày.
 
 Build có cảnh báo dung lượng gói Excel khoảng 926 KB trước nén. Gói này tải theo yêu cầu khi dùng Excel. Các kiểm thử chức năng đều đạt, cảnh báo này không chặn build.
+
+Bản một màn hình đã chạy trọn 13 bộ kiểm thử và build đạt. Bài simple-ui đi qua 5 phiên tách biệt, chấm tự luận tăng đốt tức thời, ẩn đáp án Boss, vinh danh, phạt tăng 1/2/3, bị hạ và trở lại ở trạm tiếp theo. Bài leave phân biệt thoát chủ động với tải lại/mất mạng, thu hồi khóa cũ và không kế thừa danh hiệu sang phòng mới. Không triển khai hồ sơ lâu dài hoặc cơ chế mạng/hồi sinh trong demo 3 trạm.

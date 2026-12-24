@@ -65,6 +65,14 @@ function clean() {
     Date.now() - 7 * 86400000,
   );
 }
+if (
+  !db
+    .prepare(
+      "SELECT name FROM pragma_table_info('players') WHERE name='active'",
+    )
+    .get()
+)
+  db.exec("ALTER TABLE players ADD COLUMN active INTEGER DEFAULT 1");
 clean();
 const quiz = quizzes(db);
 db.exec(
@@ -124,9 +132,10 @@ function snapshot(code: string): State | undefined {
   if (!r) return;
   const list = db
     .prepare(
-      "SELECT id,name,skin,score,length FROM players WHERE code=? ORDER BY rowid",
+      "SELECT id,name,skin,score,length FROM players WHERE code=? AND active=1 ORDER BY rowid",
     )
-    .all(code) as Omit<Player, "online">[];
+    .all(code) as unknown as Omit<Player, "online">[];
+  const current = quiz.read(code);
   return {
     code,
     practice: !!r.practice,
@@ -136,6 +145,8 @@ function snapshot(code: string): State | undefined {
     now: Date.now(),
     players: list.map((p) => ({
       ...p,
+      defeated:
+        current?.battles[current.station]?.defeated?.includes(p.id) ?? false,
       online: !!r.practice || online.has(p.id),
     })),
   };
@@ -390,7 +401,7 @@ io.use((socket, next) => {
   let id = "";
   if (role === "player") {
     const p = db
-      .prepare("SELECT id FROM players WHERE code=? AND token=?")
+      .prepare("SELECT id FROM players WHERE code=? AND token=? AND active=1")
       .get(code, digest(token));
     if (!p) return next(new Error("expired"));
     id = String(p.id);
@@ -415,8 +426,27 @@ io.on("connection", (socket) => {
       : {}),
   });
   publish(code);
+  socket.on("player:leave", (ack) => {
+    if (typeof ack !== "function") return;
+    if (role !== "player") return ack("Không có quyền.");
+    quiz.leave(code, id);
+    ack("");
+    publish(code);
+    setTimeout(() => {
+      for (const peer of io.sockets.sockets.values())
+        if (peer.data.code === code && peer.data.id === id)
+          peer.disconnect(true);
+    }, 50).unref();
+  });
   socket.on("quiz:action", (action, ack) => {
     if (typeof ack !== "function") return;
+    if (
+      role === "player" &&
+      !db
+        .prepare("SELECT id FROM players WHERE code=? AND id=? AND active=1")
+        .get(code, id)
+    )
+      return ack("Em đã thoát lượt chơi.");
     if (room(code)?.phase !== "playing" || role === "display")
       return ack("Không có quyền.");
     const expiryBefore = impactSignature(code);
@@ -450,9 +480,17 @@ io.on("connection", (socket) => {
     if (!error) {
       emitNewImpact(code, before);
       if (
-        ["grade", "publish", "lock", "technical", "station:score"].includes(
-          action.op,
-        )
+        [
+          "grade",
+          "publish",
+          "lock",
+          "technical",
+          "advance",
+          "finish-stations",
+          "station:score",
+          "station:close",
+          "station:grade",
+        ].includes(action.op)
       )
         publish(code);
       else sendQuiz(code);
