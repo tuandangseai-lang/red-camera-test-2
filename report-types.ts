@@ -54,7 +54,7 @@ export type AnswerResult = {
   name: string;
   value: string | null;
   correct: boolean | null;
-  status: "correct" | "wrong" | "missed" | "pending";
+  status: "correct" | "wrong" | "missed" | "pending" | "technical";
   points: number;
   recoveryEligible: boolean;
   reviews: {
@@ -68,6 +68,7 @@ export type AnswerResult = {
   assessments?: { correct: boolean; at: number }[];
 };
 export type QuestionResult = {
+  technical: number;
   key: number;
   station: number;
   index: number;

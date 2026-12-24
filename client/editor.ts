@@ -1,4 +1,4 @@
-import { stations, bounds, type Rules } from "../shared.ts";
+import { stations, bounds } from "../shared.ts";
 import { issue, kinds, roles, type Config, type Item } from "../bank.ts";
 export const esc = (x: unknown) =>
   String(x ?? "")
@@ -37,7 +37,7 @@ function modal(title: string, body: string, action: string) {
 }
 export function configure(config: Config, save: (c: Config) => void) {
   const names = {
-    hp: "HP",
+    hp: "HP thủ công",
     damage: "Sát thương",
     loss: "Mất đốt",
     bonus: "Thưởng",
@@ -52,7 +52,7 @@ export function configure(config: Config, save: (c: Config) => void) {
        `<div class="scoreline"><b>${roles[k as keyof typeof roles]}</b>${number(k + "0", "Đúng · cộng", p[0], 0, 20)}${number(k + "1", "Sai · trừ", p[1], 0, 20)}</div>`,
    )
    .join("")}
- <h3>Boss từng trạm</h3>${stations.map((s, i) => `<h4>${s}</h4><div class="grid5">${(Object.keys(bounds) as (keyof Rules)[]).map((k) => number(i + k, names[k], config.boss[i][k], ...bounds[k])).join("")}</div>`).join("")}`,
+ <details><summary>Cài đặt Boss từng trạm (nâng cao)</summary><p>HP tự động được tính theo số học sinh và kết quả trước Boss, rồi khóa khi bắt đầu trận.</p>${stations.map((s, i) => `<h4>${s}</h4>${select(i + "autoHP", "Cách tính HP", { 1: "Tự động theo kết quả của lớp", 0: "Đặt HP thủ công" }, config.boss[i].autoHP === false ? 0 : 1)}<div class="grid5">${(Object.keys(bounds) as (keyof typeof bounds)[]).map((k) => number(i + k, names[k], config.boss[i][k], ...bounds[k])).join("")}${number(i + "maxLoss", "Giới hạn mất đốt / trận", config.boss[i].maxLoss ?? 2, 0, 20)}</div>`).join("")}</details>`,
     "Áp dụng",
   );
   const f = d.querySelector("form")!;
@@ -66,7 +66,10 @@ export function configure(config: Config, save: (c: Config) => void) {
     for (const k of Object.keys(c.points) as (keyof Config["points"])[])
       c.points[k] = [n(k + "0"), n(k + "1")];
     c.boss.forEach((b, i) => {
-      for (const k of Object.keys(bounds) as (keyof Rules)[]) b[k] = n(i + k);
+      for (const k of Object.keys(bounds) as (keyof typeof bounds)[])
+        b[k] = n(i + k);
+      b.autoHP = n(i + "autoHP") === 1;
+      b.maxLoss = n(i + "maxLoss");
     });
     save(c);
     d.close();

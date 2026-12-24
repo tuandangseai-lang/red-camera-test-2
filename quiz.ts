@@ -6,7 +6,14 @@ import type { Card } from "./questions.ts";
 import { challenges } from "./boss-questions.ts";
 import { defaults, bounds, type Rules, type Battle } from "./shared.ts";
 import type { ReviewRun } from "./report-types.ts";
-type Quiz = Pick<
+import {
+  newRun,
+  stationTick,
+  stationView,
+  stationActions,
+} from "./station-flow.ts";
+import { validBossRules, computeBoss, resolveBoss } from "./boss.ts";
+export type Quiz = Pick<
   QuizView,
   "station" | "index" | "step" | "revision" | "end" | "expired" | "shown"
 > & {
@@ -25,8 +32,9 @@ type Quiz = Pick<
       lengths?: Record<string, number>;
     }
   >;
+  stationRuns?: import("./station-flow.ts").StationRun[];
 };
-type Action = {
+export type Action = {
   target?: number;
   seconds?: number;
   rules?: Rules;
@@ -63,15 +71,9 @@ function targetAt(q: Quiz, key: number) {
       if (ordinal({ ...q, station }, index) === key) return { station, index };
     }
 }
-function validRules(r: Rules) {
-  return (Object.keys(bounds) as (keyof Rules)[]).every(
-    (k) =>
-      Number.isInteger(r[k]) && r[k] >= bounds[k][0] && r[k] <= bounds[k][1],
-  );
-}
 const answers = (q: Quiz) => q.answers[ordinal(q)];
 const pending = (q: Quiz) =>
-  Object.values(answers(q)).filter((a) => a.correct === null).length;
+  Object.values(answers(q)).filter((a) => a.correct === null && !a.exempt).length;
 const eligible = (q: Quiz, id: string) =>
   q.bank[q.station].some(
     (c, i) => c.role === "common" && !q.answers[ordinal(q, i)][id]?.correct,
@@ -139,6 +141,12 @@ export function view(q: Quiz, role: string, id: string): QuizView {
       v.mine = result ? mine : { value: mine.value };
     return v;
   }
+  if (
+    q.stationRuns &&
+    !q.battles[q.station] &&
+    !["boss", "done"].includes(q.step)
+  )
+    return stationView(q, role, id);
   const a = answers(q),
     host = role === "host",
     result = q.step === "result",
@@ -170,6 +178,12 @@ export function view(q: Quiz, role: string, id: string): QuizView {
   else if (q.index >= v.personal || q.step === "boss") {
     const rules = q.config.boss[q.station];
     v.battle = q.battles[q.station] ?? { rules, hp: rules.hp };
+    v.battle = {
+      ...v.battle,
+      exemptIds: host
+        ? Object.keys(a).filter((pid) => a[pid].exempt)
+        : undefined,
+    };
     v.duration = v.battle.rules.seconds * 1000;
   }
   if (["open", "locked", "result"].includes(q.step)) {
@@ -226,13 +240,30 @@ export function quizzes(db: DatabaseSync) {
     return q;
   }
   function save(code: string, q: Quiz) {
+    const run = q.stationRuns?.[q.station];
+    const deadline =
+      run?.phase === "working"
+        ? Math.min(
+            run.end,
+            ...Object.values(run.sessions).flatMap((s) =>
+              s.taskEnd ? [s.taskEnd] : [],
+            ),
+          )
+        : q.expired
+          ? 0
+          : q.end;
     db.prepare("INSERT OR REPLACE INTO quizzes VALUES(?,?,?)").run(
       code,
       JSON.stringify(q),
-      q.expired ? 0 : q.end,
+      deadline,
     );
   }
-  function init(code: string, minutes: number[], game: Game = sample(true)) {
+  function init(
+    code: string,
+    minutes: number[],
+    game: Game = sample(true),
+    flow = "self",
+  ) {
     save(code, {
       minutes,
       bank: [0, 1, 2].map((i) => game.items.filter((c) => c.subject === i)),
@@ -246,10 +277,18 @@ export function quizzes(db: DatabaseSync) {
       expired: false,
       shown: [],
       answers: Array.from({ length: game.items.length }, () => ({})),
+      ...(flow === "legacy"
+        ? {}
+        : { stationRuns: [newRun(), newRun(), newRun()] }),
     });
   }
   function expire(code: string) {
     const q = read(code);
+    if (q?.stationRuns?.[q.station]?.phase === "working") {
+      const changed = stationTick(q);
+      if (changed) save(code, q);
+      return changed;
+    }
     if (q?.reviewActive) {
       const run = q.reviews!.at(-1)!;
       if (run.expired || !run.end || run.end > Date.now()) return false;
@@ -265,14 +304,51 @@ export function quizzes(db: DatabaseSync) {
     if (q.step === "open") q.step = "locked";
     q.revision++;
     save(code, q);
+    if (
+      q.stationRuns &&
+      q.battles[q.station] &&
+      q.step === "locked" &&
+      !pending(q)
+    )
+      apply(code, "host", "", {
+        op: "publish",
+        revision: q.revision,
+      } as Action);
     return true;
   }
-  function apply(code: string, role: string, id: string, a: Action) {
+  const stationAction = stationActions(db, read, save, grade);
+  function apply(
+    code: string,
+    role: string,
+    id: string,
+    a: Action,
+    onlineIds?: string[],
+  ) {
     const q = read(code);
+    if (q && a && typeof a.op === "string" && a.op.startsWith("station:")) {
+      const error = stationAction(code, role, id, a);
+      if (!error && a.op === "station:boss") {
+        const latest = read(code)!;
+        return apply(
+          code,
+          role,
+          id,
+          { ...a, op: "begin", revision: latest.revision },
+          onlineIds,
+        );
+      }
+      return error;
+    }
     if (!q || !a || q.revision !== a.revision)
       return "Lượt đã thay đổi. Hãy kiểm tra lại.";
     if (typeof a.op !== "string") return "Lệnh không hợp lệ.";
     if (a.op.startsWith("review:")) return reviewAction(code, q, role, id, a);
+    if (
+      q.stationRuns &&
+      !q.battles[q.station] &&
+      !["boss", "done"].includes(q.step)
+    )
+      return "Hãy dùng luồng làm bài của trạm.";
     if (q.step === "done" || q.reviewActive)
       return "Ván đã hoàn thành. Hãy dùng lượt củng cố.";
     if (q.end && !q.expired && Date.now() >= q.end) return "Đã hết giờ.";
@@ -281,6 +357,11 @@ export function quizzes(db: DatabaseSync) {
     if (a.op === "submit") {
       if (role !== "player" || q.step !== "open" || q.expired)
         return "Câu đã khóa.";
+      if (
+        q.battles[q.station]?.roster &&
+        !q.battles[q.station].roster!.includes(id)
+      )
+        return "Em không thuộc đội hình Boss này.";
       const value =
         typeof a.value === "string" ? a.value.normalize("NFC").trim() : "";
       if (
@@ -321,13 +402,47 @@ export function quizzes(db: DatabaseSync) {
     };
     if (a.op === "begin" && q.step === "boss") {
       const rules = a.rules === undefined ? q.config.boss[q.station] : a.rules;
-      if (!rules || !validRules(rules))
+      if (!rules || !validBossRules(rules))
         return "Thông số Boss ngoài phạm vi cho phép.";
-      const { hp, damage, loss, bonus, seconds } = rules;
-      q.battles[q.station] = {
-        rules: { hp, damage, loss, bonus, seconds },
-        hp,
-      };
+      const roster =
+        onlineIds ??
+        db
+          .prepare("SELECT id FROM players WHERE code=?")
+          .all(code)
+          .map((p) => String(p.id));
+      const prior: { id: string; correct: boolean }[] = [];
+      let common = 0,
+        challenge = 0;
+      q.bank[q.station].forEach((c, i) => {
+        if (!(
+          (c.role === "common" && common++ < 3) ||
+          (c.role === "challenge" && challenge++ < 2)
+        ))
+          return;
+        for (const pid of roster) {
+          const opened = q.stationRuns
+            ? q.stationRuns[q.station].sessions[pid]?.opened.includes(i)
+            : q.rounds?.[String(ordinal(q, i))]?.openedAt;
+          if (opened)
+            prior.push({
+              id: pid,
+              correct: q.answers[ordinal(q, i)][pid]?.correct === true,
+            });
+        }
+      });
+      try {
+        q.battles[q.station] = q.stationRuns
+          ? computeBoss({
+              roster,
+              rules,
+              previous: prior,
+              possible: prior.length,
+            })
+          : { rules: { ...rules, maxLoss: 60 }, hp: rules.hp };
+      } catch (e) {
+        return e instanceof Error ? e.message : "Không thể bắt đầu Boss.";
+      }
+      const { seconds } = rules;
       q.index = personal(q);
       q.step = "open";
       q.expired = false;
@@ -340,6 +455,29 @@ export function quizzes(db: DatabaseSync) {
     } else if (a.op === "lock" && q.step === "open") {
       q.step = "locked";
       if (battle) q.end = 0;
+    } else if (
+      a.op === "technical" &&
+      battle &&
+      ["open", "locked", "result"].includes(q.step) &&
+      battle.roster?.includes(a.id)
+    ) {
+      const p = (papers[a.id] ??= {
+        value: "Không nộp được do lỗi kỹ thuật",
+        correct: false,
+        points: 0,
+        submittedAt: Date.now(),
+      });
+      if (p.exempt) return "Đã miễn phạt cho học sinh này.";
+      p.exempt = true;
+      if (q.step === "result" && p.points < 0) {
+        changes.push([a.id, -p.points]);
+        battle.lossUsed ??= {};
+        battle.lossUsed[a.id] = Math.max(
+          0,
+          (battle.lossUsed[a.id] ?? 0) + p.points,
+        );
+        p.points = 0;
+      }
     } else if (
       a.op === "grade" &&
       (q.step === "locked" || (!battle && q.step === "result")) &&
@@ -356,37 +494,27 @@ export function quizzes(db: DatabaseSync) {
       if (q.step === "result") award(a.id, paper);
     } else if (a.op === "publish" && q.step === "locked" && !pending(q)) {
       if (battle) {
-        const before = battle.hp;
-        const attackers = Object.keys(papers).filter(
-          (id) => papers[id].correct,
+        const lengths = Object.fromEntries(
+          db
+            .prepare("SELECT id,length FROM players WHERE code=?")
+            .all(code)
+            .map((p) => [String(p.id), Number(p.length)]),
         );
-        battle.hp = Math.max(
-          0,
-          before - attackers.length * battle.rules.damage,
+        const resolved = resolveBoss(
+          battle,
+          papers,
+          lengths,
+          q.index === q.bank[q.station].length - 1,
         );
-        const bonus =
-          q.index === q.bank[q.station].length - 1 && battle.hp === 0
-            ? battle.rules.bonus
-            : 0;
-        const losses: Record<string, number> = {},
-          mid: Record<string, number> = {};
-        const roster = db
-          .prepare("SELECT id,length FROM players WHERE code=?")
-          .all(code) as { id: string; length: number }[];
-        for (const p of roster) {
-          const paper = papers[p.id];
-          const lost =
-            paper?.correct === false
-              ? Math.min(p.length - 1, battle.rules.loss)
-              : 0;
-          if (paper) paper.points = -lost;
-          if (lost) losses[p.id] = lost;
-          mid[p.id] = p.length - lost;
-          changes.push([p.id, bonus - lost]);
+        q.battles[q.station] = resolved.battle;
+        for (const [pid, delta] of Object.entries(resolved.deltas)) {
+          changes.push([pid, delta]);
+          if (papers[pid])
+            papers[pid].points = -(resolved.battle.last?.losses[pid] ?? 0);
         }
-        battle.last = { before, attackers, bonus, losses, mid };
         q.end = 0;
         q.expired = false;
+        if (q.stationRuns) q.shown = [...fields];
       } else for (const [pid, p] of Object.entries(papers)) award(pid, p);
       q.step = "result";
     } else if (
@@ -405,7 +533,9 @@ export function quizzes(db: DatabaseSync) {
     ) {
       if (battle) delete battle.last;
       q.index++;
-      q.step = "ready";
+      q.step = q.stationRuns && battle ? "open" : "ready";
+      if (q.stationRuns && battle)
+        q.end = Date.now() + battle.rules.seconds * 1000;
       q.shown = [];
     } else if (
       a.op === "boss" &&
@@ -437,7 +567,11 @@ export function quizzes(db: DatabaseSync) {
     q.revision++;
     const key = String(ordinal(q));
     q.rounds ??= {};
-    if (a.op === "open" || a.op === "begin")
+    if (
+      a.op === "open" ||
+      a.op === "begin" ||
+      (a.op === "next" && q.step === "open")
+    )
       q.rounds[key] = { openedAt: Date.now() };
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -466,6 +600,18 @@ export function quizzes(db: DatabaseSync) {
       } catch {}
       throw e;
     }
+    if (
+      q.stationRuns &&
+      battle &&
+      ["lock", "grade"].includes(a.op) &&
+      q.step === "locked" &&
+      !pending(q)
+    )
+      return apply(code, "host", "", {
+        ...a,
+        op: "publish",
+        revision: q.revision,
+      });
     return "";
   }
   function reviewAction(

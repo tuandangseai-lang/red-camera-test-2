@@ -1,10 +1,10 @@
 import "./style.css";
 import { setupQuiz } from "./quiz.ts";
 import "./quiz.css";
-import { Arena, enableAudio } from "./arena.ts";
+import { Arena, appearance, enableAudio } from "./arena.ts";
 import { io } from "socket.io-client";
 import QRCode from "qrcode";
-import { colors, type State } from "../shared.ts";
+import { colors, stations, type QuizView, type State } from "../shared.ts";
 const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
 const main = $("main");
 const role =
@@ -29,6 +29,14 @@ $("#role").textContent = host
     : "HỌC SINH";
 const names = ["Bạc hà", "Nắng", "Đại dương", "Dâu", "Nho", "Cam"];
 const tell = (message: string) => ($("#status").textContent = message);
+const escape = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (letter) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        letter
+      ]!,
+  );
 function snake(i: number) {
   return `<svg viewBox="0 0 120 88" aria-hidden="true"><path d="M7 45Q8 74 37 67T66 42L76 32" stroke="#091333" stroke-width="27" fill="none" stroke-linecap="round"/><path d="M7 45Q8 74 37 67T66 42L76 32" stroke="${colors[i]}" stroke-width="20" fill="none" stroke-linecap="round"/><path d="M14 55Q35 78 57 47" stroke="#142343" opacity=".3" stroke-width="13" stroke-dasharray="5 10" fill="none"/><path d="M96 39l14 7 7-4m-7 4 2 8" stroke="#ff6284" stroke-width="4" fill="none"/><rect x="53" y="7" width="52" height="43" rx="18" fill="${colors[i]}" stroke="#091333" stroke-width="5"/><g fill="white"><circle cx="72" cy="24" r="9"/><circle cx="93" cy="24" r="9"/></g><circle cx="75" cy="25" r="5"/><circle cx="96" cy="25" r="5"/><path d="M79 37q6 7 12 0" fill="none" stroke="#091333" stroke-width="3"/></svg>`;
 }
@@ -42,7 +50,7 @@ function join() {
  <form><h2>${host ? "Tạo phòng chơi" : "Vào phòng chơi"}</h2>
  ${
    host
-     ? `<a href="/bank" class="bank-link">Ngân hàng câu hỏi · Bộ game →</a><label>PIN giáo viên<input name="pin" type="password" required placeholder="Xem trong cửa sổ máy chủ"></label><label>Bộ mẫu mở nhanh<select name="preset"><option value="default">24 câu · 5 cá nhân + 3 Boss mỗi trạm</option><option value="legacy">27 câu · 6 cá nhân + 3 Boss mỗi trạm</option></select></label><fieldset><legend>Thời lượng mỗi trạm (phút)</legend><div class="minutes">${["Vật lí", "Hóa học", "Sinh học"].map((s, i) => "<label>" + s + '<input type="number" required min="1" max="120" name="time' + i + '" value="15"></label>').join("")}</div></fieldset><label class="practice"><input type="checkbox" name="practice"> Thử hoạt ảnh với 3 rắn mẫu</label>`
+     ? `<label>PIN giáo viên<input name="pin" type="password" required placeholder="Nhập PIN của trung tâm"></label><details class="advanced"><summary>Cài đặt nâng cao</summary><p>3 trạm · Mỗi trạm: 3 câu chung, 2 thử thách, 1 phục hồi và 3 câu Boss.</p><input type="hidden" name="preset" value="default"><fieldset><legend>Thời lượng mỗi trạm (phút)</legend><div class="minutes">${["Vật lí", "Hóa học", "Sinh học"].map((s, i) => "<label>" + s + '<input type="number" required min="1" max="120" name="time' + i + '" value="15"></label>').join("")}</div></fieldset><label class="practice"><input type="checkbox" name="practice"> Thử hoạt ảnh với 3 rắn mẫu</label><a href="/bank" class="bank-link">Ngân hàng câu hỏi · Bộ game →</a></details>`
      : `
  <label>Mã phòng<input name="code" required maxlength="6" minlength="6" placeholder="6 ký tự" autocapitalize="characters"></label>
  <label>Tên của em<input name="name" maxlength="20" required placeholder="Nhập biệt danh"></label>
@@ -68,7 +76,7 @@ function join() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...data,
-          legacy: data.preset === "legacy",
+          legacy: true,
           practice: data.practice === "on",
           minutes: [0, 1, 2].map((i) => Number(data["time" + i])),
           skin: Number(data.skin),
@@ -99,6 +107,88 @@ function connect(token: string) {
     view = "",
     addresses: string[] = [],
     phase = "";
+  let latestQuiz: QuizView | undefined;
+  let viewKey = "";
+  let receivedAt = Date.now();
+  function chooseView(value: "arena" | "questions") {
+    main.dataset.view = value;
+    main
+      .querySelectorAll<HTMLButtonElement>("[data-arena-tab]")
+      .forEach((button) => {
+        button.setAttribute(
+          "aria-selected",
+          String(button.dataset.arenaTab === value),
+        );
+      });
+  }
+  function quizLayout(q: QuizView) {
+    latestQuiz = q;
+    receivedAt = Date.now();
+    if (phase !== "playing") return;
+    const stage =
+      q.step === "done"
+        ? "summary"
+        : q.reviewing
+          ? "review"
+          : q.stationTask
+            ? "station"
+            : q.battle || q.step === "boss"
+              ? "boss"
+              : "station";
+    main.dataset.phase = stage;
+    main.dataset.stationPhase = q.stationTask?.phase || q.step;
+    const title = main.querySelector("#station-title");
+    if (title)
+      title.textContent =
+        (["⚡ ", "🧪 ", "🌿 "][q.station] || "") +
+        (stations[q.station] || "Tổng kết");
+    const stageLabel = main.querySelector("#station-label");
+    if (stageLabel)
+      stageLabel.textContent =
+        stage === "boss"
+          ? "BOSS BATTLE"
+          : stage === "summary"
+            ? "HOÀN THÀNH"
+            : "TRẠM " + (q.station + 1) + " / 3";
+    const nextKey = `${q.station}:${stage}:${q.stationTask?.phase || q.step}`;
+    if (nextKey !== viewKey) {
+      viewKey = nextKey;
+      chooseView(q.stationTask?.phase === "working" ? "arena" : "questions");
+    }
+    const status = main.querySelector("#arena-status");
+    if (status)
+      status.textContent =
+        q.stationTask?.phase === "working"
+          ? "Cả lớp đang làm bài"
+          : q.stationTask?.phase === "review"
+            ? "Cùng chữa bài"
+            : "Sẵn sàng cho thử thách";
+    updateClock();
+  }
+  window.addEventListener("se:quiz", (event) =>
+    quizLayout((event as CustomEvent<QuizView>).detail),
+  );
+  function updateClock() {
+    const clock = main.querySelector("#arena-clock");
+    if (!clock || !latestQuiz) return;
+    const task = latestQuiz.stationTask;
+    const remaining =
+      task?.phase === "working"
+        ? Math.max(
+            0,
+            Math.ceil(
+              (task.end - (Date.now() + latestQuiz.now - receivedAt)) / 1000,
+            ),
+          )
+        : 0;
+    clock.textContent =
+      task?.phase === "working"
+        ? Math.floor(remaining / 60) +
+          ":" +
+          String(remaining % 60).padStart(2, "0")
+        : "";
+  }
+  window.setInterval(updateClock, 1000);
   const offline = () => {
     tell("Mất kết nối · Đang kết nối lại…");
     main.inert = true;
@@ -138,7 +228,7 @@ function connect(token: string) {
   function links() {
     const url = base + "/play?code=" + code;
     $("#url").textContent = url;
-    QRCode.toCanvas(document.querySelector("canvas")!, url, {
+    QRCode.toCanvas($("#roomQR") as HTMLCanvasElement, url, {
       width: 192,
       margin: 2,
     });
@@ -155,12 +245,13 @@ function connect(token: string) {
     }
     const playing = phase === "playing";
     main.className = "room " + role + (playing ? " live" : "");
-    main.innerHTML = `<section class="info"><small>${playing ? "ĐANG CHƠI • TRẠM 1 / 3" : "SẢNH CHỜ"}</small>
- <h2>${playing ? "⚡ Vật lí" : "Mã phòng"}</h2><strong>${code}</strong>
- ${playing ? "<p>Đã vào đấu trường</p>" : role === "player" ? "<p>Đợi giáo viên bắt đầu nhé!</p>" : '<canvas></canvas><p id="url"></p>'}
+    main.dataset.phase = "station";
+    chooseView("arena");
+    main.innerHTML = `<section class="info"><small id="station-label">${playing ? "TRẠM 1 / 3" : "SẢNH CHỜ"}</small>
+ <h2 id="station-title">${playing ? "⚡ Vật lí" : "Mã phòng"}</h2><strong>${code}</strong>
+ ${playing ? "" : role === "player" ? "<p>Đợi giáo viên bắt đầu nhé!</p>" : '<canvas id="roomQR"></canvas><p id="url"></p>'}
  <div id="self"></div>
  ${s.practice ? "<small>PHÒNG THỬ HOẠT ẢNH</small>" : ""}
- ${host && playing ? '<button id="mute"></button>' : ""}
  ${
    host && s.practice
      ? `<div class="tools"><label>Rắn mẫu<select id="target">${s.players.map((p) => `<option value="${p.id}">${p.name}</option>`).join("")}</select></label>
@@ -170,16 +261,26 @@ function connect(token: string) {
  }
  ${
    host
-     ? `${playing ? "" : '<button id="start">Bắt đầu trò chơi</button><p id="hint"></p>'}
+     ? `${playing ? '<details id="room-controls"><summary>Điều khiển phòng</summary>' : '<button id="start">Bắt đầu trò chơi</button><p id="hint"></p><details id="room-controls"><summary>Điều khiển phòng</summary>'}
  <a target="_blank" rel="noopener" id="open">Mở màn chiếu ↗</a>
- <details><summary>Chiếu trên thiết bị khác</summary><label>Địa chỉ máy chủ<select></select></label><label>Liên kết chỉ xem<input readonly id="share"></label><canvas id="screenQR"></canvas></details>
- <button id="close">Đóng phòng</button>`
+ <details id="screen-options"><summary>Chiếu trên thiết bị khác</summary><label>Địa chỉ máy chủ<select></select></label><label>Liên kết chỉ xem<input readonly id="share"></label><canvas id="screenQR"></canvas></details>
+ <button id="close">Đóng phòng</button></details>`
      : ""
  }
- </section><section class="board">${playing && !s.practice ? '<div id="quiz"></div>' : ""}<h2>${playing ? "Đấu trường" : "Người chơi"} <span id="count"></span></h2><div id="list"></div></section>`;
+ </section><section class="board">${playing ? `${!s.practice && role !== "player" ? '<nav id="arena-tabs" role="tablist" aria-label="Màn hình lớp học"><button type="button" role="tab" data-arena-tab="arena" aria-selected="true">🐍 Sân rắn</button><button type="button" role="tab" data-arena-tab="questions" aria-selected="false">📖 Chữa bài</button></nav>' : ""}${!s.practice ? '<div id="quiz"></div>' : ""}${role === "player" && !s.practice ? '<details id="arena-panel"><summary>🐍 Xem sân rắn của lớp</summary>' : '<div id="arena-panel">'}<div class="arena-top"><div><h2>Sân rắn <span id="count"></span></h2><p id="arena-status">Cả lớp đã sẵn sàng</p></div><div class="arena-actions"><div id="arena-clock" role="timer"></div>${host && !s.practice ? '<button id="station-end" type="button">Kết thúc trạm · Chữa bài →</button>' : ""}</div></div><canvas id="shared-arena" aria-label="Đấu trường chung của tất cả học sinh"></canvas><div id="list" class="arena-legend"></div>${role === "player" && !s.practice ? "</details>" : "</div>"}` : '<h2>Người chơi <span id="count"></span></h2><div id="list"></div>'}</section>`;
+    main
+      .querySelectorAll<HTMLButtonElement>("[data-arena-tab]")
+      .forEach((button) => {
+        button.onclick = () =>
+          chooseView(button.dataset.arenaTab as "arena" | "questions");
+      });
+    const endStation = main.querySelector<HTMLButtonElement>("#station-end");
+    if (endStation)
+      endStation.onclick = () =>
+        window.dispatchEvent(new CustomEvent("se:station-end"));
     if (host) {
       const select = document.querySelector(
-        "details select",
+        "#screen-options select",
       ) as HTMLSelectElement;
       addresses.forEach((a) => select.add(new Option(a, a)));
       select.value = base;
@@ -197,10 +298,11 @@ function connect(token: string) {
           command("start");
         };
       else {
-        $("#mute").onclick = () => {
-          enableAudio();
-          command({ type: "mute", value: !muted });
-        };
+        if (document.querySelector("#mute"))
+          $("#mute").onclick = () => {
+            enableAudio();
+            command({ type: "mute", value: !muted });
+          };
         if (s.practice)
           for (const [id, sign] of [
             ["plus", 1],
@@ -221,6 +323,7 @@ function connect(token: string) {
       }
     }
     refresh();
+    if (latestQuiz && playing) quizLayout(latestQuiz);
     function refresh() {
       if (!playing && (display || host)) links();
       if (host) {
@@ -268,7 +371,7 @@ function connect(token: string) {
     $("#count").textContent = n + "/" + s.players.length + " trực tuyến";
     if (s.practice) $("#count").textContent = "3 rắn mẫu";
     muted = s.muted;
-    if (host && phase === "playing")
+    if (host && phase === "playing" && document.querySelector("#mute"))
       $("#mute").textContent = muted ? "Bật âm thanh" : "Tắt âm thanh";
     if (host && phase === "lobby") {
       ($("#start") as HTMLButtonElement).disabled = n < 3;
@@ -282,28 +385,32 @@ function connect(token: string) {
       $("#self").innerHTML =
         snake(own.skin) +
         "<h2>" +
-        own.name +
+        escape(own.name) +
         "</h2>" +
         own.score +
         " điểm · " +
         own.length +
         " đốt";
     if (phase === "playing") {
-      for (const p of s.players) {
+      const active = new Set(s.players.map((player) => "card-" + player.id));
+      main
+        .querySelectorAll<HTMLElement>(".arena-legend article")
+        .forEach((card) => {
+          if (!active.has(card.id)) card.remove();
+        });
+      for (const [index, p] of s.players.entries()) {
         let card = document.getElementById("card-" + p.id);
         if (!card) {
           card = document.createElement("article");
           card.id = "card-" + p.id;
-          card.style.setProperty("--ink", colors[p.skin]);
-          card.innerHTML = `<b>${p.name}${p.id === me ? " (em)" : ""}</b><span></span><canvas aria-label="Rắn của ${p.name}" data-id="${p.id}" id="track-${p.id}"></canvas>`;
+          const look = appearance(s.players, index);
+          card.style.setProperty("--ink", look.color);
+          card.dataset.pattern = String(look.pattern);
+          card.innerHTML = `<b><i class="snake-swatch" aria-hidden="true"></i>${escape(p.name)}${p.id === me ? " (em)" : ""}</b><span></span>`;
           $("#list").append(card);
         }
         card.querySelector("span")!.textContent =
-          (p.online ? "" : "Mất kết nối · ") +
-          p.score +
-          " điểm · " +
-          p.length +
-          " đốt";
+          (p.online ? "" : "Mất kết nối · ") + p.length + " đốt";
       }
       arena.update(s, host);
       return;
@@ -312,7 +419,7 @@ function connect(token: string) {
       s.players
         .map(
           (p) =>
-            `<article class="${p.online ? "" : "away"}" style="--ink:${colors[p.skin]}"><div>${snake(p.skin)}<b>${p.name}${p.id === me ? " (em)" : ""}</b></div><span>${!p.online ? "Mất kết nối" : "● Sẵn sàng"}</span></article>`,
+            `<article class="${p.online ? "" : "away"}" style="--ink:${colors[p.skin]}"><div>${snake(p.skin)}<b>${escape(p.name)}${p.id === me ? " (em)" : ""}</b></div><span>${!p.online ? "Mất kết nối" : "● Sẵn sàng"}</span></article>`,
         )
         .join("") ||
       "<p>Chưa có học sinh. Hãy chia sẻ mã phòng hoặc mã QR.</p>";

@@ -8,8 +8,8 @@ import {
 import "./battle.css";
 
 const bosses = ["Lõi Sấm", "Bọt Độc", "Mầm Gai"];
-const fields: Record<keyof Rules, string> = {
-  hp: "HP ban đầu",
+const fields: Record<keyof typeof bounds, string> = {
+  hp: "HP thủ công",
   damage: "Sát thương / câu đúng",
   loss: "Đốt mất / câu sai",
   bonus: "Đốt thưởng mỗi em",
@@ -41,13 +41,17 @@ export function scene(q: QuizView, players: Player[], animate: boolean) {
   const done = q.index === q.total - 1 && q.step === "result";
   const win = done && b.hp === 0;
   const strike = animate && !!hit;
-  const pct = (n: number) => (100 * n) / r.hp + "%";
-  const squad = players
+  const maxHp = b.initialHp ?? r.hp;
+  const pct = (n: number) => (100 * n) / maxHp + "%";
+  const participants = b.roster
+    ? players.filter((p) => b.roster!.includes(p.id))
+    : players;
+  const squad = participants
     .map((p, i) => {
       const y =
         90 +
-        (i - (players.length - 1) / 2) *
-          Math.min(53, 146 / Math.max(1, players.length - 1));
+        (i - (participants.length - 1) / 2) *
+          Math.min(53, 146 / Math.max(1, participants.length - 1));
       const attacks = hit?.attackers.includes(p.id),
         lost = hit?.losses[p.id];
       const label = p.name.length > 13 ? p.name.slice(0, 12) + "…" : p.name;
@@ -60,17 +64,18 @@ export function scene(q: QuizView, players: Player[], animate: boolean) {
     })
     .join("");
   return `<div class="battle monster${q.station} ${strike ? "impact" : ""} ${win ? "won" : ""}">
- <div class="health"><b>${bosses[q.station]}</b><span>${b.hp} / ${r.hp} HP</span></div>
- <div class="meter" role="meter" aria-label="Máu Boss" aria-valuemin="0" aria-valuemax="${r.hp}" aria-valuenow="${b.hp}"><div style="--before:${pct(hit?.before ?? b.hp)};width:${pct(b.hp)}"></div></div>
+ <div class="health"><b>${bosses[q.station]}</b><span>${b.hp} / ${maxHp} HP</span></div>
+ <div class="meter" role="meter" aria-label="Máu Boss" aria-valuemin="0" aria-valuemax="${maxHp}" aria-valuenow="${b.hp}"><div style="--before:${pct(hit?.before ?? b.hp)};width:${pct(b.hp)}"></div></div>
  <svg viewBox="0 0 490 180" role="img" aria-label="${bosses[q.station]} và đội rắn">
  <g transform="translate(387 90)"><g class="${strike && hit.attackers.length ? "hit" : ""}"><g class="float">${creature(q.station)}</g></g></g>
  ${squad}
  ${win && strike ? range({ length: 32 }, (_, j) => `<rect class="confetti" x="${j * 16}" y="-10" width="6" height="11" fill="${colors[j % 6]}" style="animation-delay:${0.6 + (j % 7) * 0.09}s"/>`).join("") : ""}
  </svg>
  ${hit ? `<div class="damage">${hit.before === 0 ? "Đòn kết thúc" : "Sát thương"} · ${hit.attackers.length} × ${r.damage} = ${hit.attackers.length * r.damage}</div>` : ""}
+ ${b.roster ? `<small>${b.roster.length} học sinh · Kết quả trước Boss ${Math.round((b.ratio ?? 0) * 100)}% · HP khởi đầu ${maxHp}</small>` : ""}
  </div>
  ${done ? `<h3 class="outcome">${win ? "★ Chiến thắng! Cả đội +" + r.bonus + " đốt mỗi em" : "Chưa hạ được Boss · Còn " + b.hp + " HP"}</h3>` : b.hp === 0 ? "<p>Boss đã hết HP. Hãy hoàn thành các đòn kết thúc!</p>" : ""}`;
 }
 export function settings(r: Rules) {
-  return `<form id="battle-settings"><div>${(Object.keys(fields) as (keyof Rules)[]).map((k) => `<label>${fields[k]}<input type="number" name="${k}" min="${bounds[k][0]}" max="${bounds[k][1]}" value="${r[k]}" required></label>`).join("")}</div><button>Bắt đầu Boss · Mở câu 1</button></form>`;
+  return `<form id="battle-settings"><details><summary>Cài đặt Boss (nâng cao)</summary><label>Cách tính HP<select name="autoHP"><option value="1" ${r.autoHP !== false ? "selected" : ""}>Tự động theo kết quả của lớp</option><option value="0" ${r.autoHP === false ? "selected" : ""}>Đặt HP thủ công</option></select></label><div>${(Object.keys(fields) as (keyof typeof bounds)[]).map((k) => `<label>${fields[k]}<input type="number" name="${k}" min="${bounds[k][0]}" max="${bounds[k][1]}" value="${r[k]}" required></label>`).join("")}<label>Giới hạn mất đốt / trận<input type="number" name="maxLoss" min="0" max="20" value="${r.maxLoss ?? 2}" required></label></div><p>HP khóa khi bắt đầu. HP thủ công không vượt tổng sát thương khi cả lớp đúng đủ 3 câu. R bỏ qua câu phục hồi. Bỏ trống bài không mất đốt.</p></details><button class="primary">Bắt đầu Boss · Mở câu 1</button></form>`;
 }

@@ -33,7 +33,7 @@ export function standard(): Config {
     minutes: [15, 15, 15],
     initial: 5,
     points: { common: [1, 0], challenge: [2, 0], recovery: [1, 0] },
-    boss: stations.map(() => ({ ...defaults })),
+    boss: stations.map(() => ({ ...defaults, autoHP: true, maxLoss: 2 })),
   };
 }
 const text = (v: unknown, max: number) =>
@@ -133,9 +133,11 @@ export function validate(g: Game, play = false): string {
     c.boss.some(
       (r) =>
         !r ||
-        !(Object.keys(bounds) as (keyof Rules)[]).every((k) =>
+        !(Object.keys(bounds) as (keyof typeof bounds)[]).every((k) =>
           num(r[k], ...bounds[k]),
-        ),
+        ) ||
+        (r.autoHP !== undefined && typeof r.autoHP !== "boolean") ||
+        (r.maxLoss !== undefined && !num(r.maxLoss, 0, 20)),
     )
   )
     return "Thông số Boss không hợp lệ.";

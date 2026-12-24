@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env server.ts",
-    "test": "node tests/stations.mjs && node tests/report.mjs && node tests/review.mjs && node tests/config.mjs && node tests/library.mjs && node tests/multiplayer.mjs && node tests/system.mjs"
+    "test": "node tests/boss.mjs && node tests/self-flow.mjs && node tests/stations.mjs && node tests/report.mjs && node tests/review.mjs && node tests/config.mjs && node tests/library.mjs && node tests/multiplayer.mjs && node tests/system.mjs && node tests/simple-ui.mjs"
   },
   "dependencies": {
     "@types/papaparse": "^5.5.3",

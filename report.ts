@@ -117,13 +117,13 @@ export function buildReport(
         for (const e of all.filter((e) => e.station === station)) {
           const a = paper(e, p.id),
             right = a?.correct === true;
-          if (e.item.role !== "recovery") {
+          if (e.item.role !== "recovery" && !a?.exempt) {
             m.firstTotal++;
             m.firstCorrect += Number(right);
           }
           if (!a) m.missed++;
-          else if (a.correct === false) m.wrong++;
-          else if (a.correct === null) m.pending++;
+          else if (a.correct === false && !a.exempt) m.wrong++;
+          else if (a.correct === null && !a.exempt) m.pending++;
           if (e.item.role === "recovery" && right) {
             m.recoveryCorrect++;
             m.recoveryEarned += Number(eligible(station, p.id));
@@ -139,7 +139,11 @@ export function buildReport(
                 : (q.battles[station]?.rules ?? q.config.boss[station]).damage;
           m.points += a?.points ?? 0;
         }
-        if (m.bossWon)
+        if (
+          m.bossWon &&
+          (!q.battles[station]?.roster ||
+            q.battles[station].roster!.includes(p.id))
+        )
           m.points += (
             q.battles[station]?.rules ?? q.config.boss[station]
           ).bonus;
@@ -242,18 +246,21 @@ export function buildReport(
           wrong: 0,
           missed: 0,
           pending: 0,
+          technical: 0,
           total: people.length,
           answers: [],
         };
         for (const p of people) {
           const a = paper(e, p.id);
-          const status = !a
-            ? "missed"
-            : a.correct === true
-              ? "correct"
-              : a.correct === false
-                ? "wrong"
-                : "pending";
+          const status = a?.exempt
+            ? "technical"
+            : !a
+              ? "missed"
+              : a.correct === true
+                ? "correct"
+                : a.correct === false
+                  ? "wrong"
+                  : "pending";
           row[status]++;
           row.answers.push({
             id: p.id,

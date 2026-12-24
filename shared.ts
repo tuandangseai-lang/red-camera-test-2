@@ -33,6 +33,8 @@ export type Prompt = {
 };
 export type Feedback = { answer: string; explanation: string; focus: string };
 export type Submission = {
+  exempt?: boolean;
+  skipped?: boolean;
   submittedAt?: number;
   assessedAt?: number;
   assessments?: { correct: boolean; at: number }[];
@@ -41,6 +43,7 @@ export type Submission = {
   points: number;
 };
 export type QuizView = {
+  stationTask?: StationTask;
   reviewing?: boolean;
   report?: import("./report-types.ts").GameReport;
   personal: number;
@@ -68,6 +71,8 @@ export type QuizView = {
   papers?: Record<string, Submission>;
 };
 export type Rules = {
+  autoHP?: boolean;
+  maxLoss?: number;
   hp: number;
   damage: number;
   loss: number;
@@ -75,13 +80,18 @@ export type Rules = {
   seconds: number;
 };
 export const defaults: Rules = {
+  autoHP: true,
+  maxLoss: 2,
   hp: 60,
   damage: 10,
   loss: 1,
   bonus: 2,
   seconds: 60,
 };
-export const bounds: Record<keyof Rules, [number, number]> = {
+export const bounds: Record<
+  Exclude<keyof Rules, "autoHP" | "maxLoss">,
+  [number, number]
+> = {
   hp: [1, 9999],
   damage: [1, 999],
   loss: [0, 20],
@@ -89,6 +99,15 @@ export const bounds: Record<keyof Rules, [number, number]> = {
   seconds: [5, 600],
 };
 export type Battle = {
+  exemptIds?: string[];
+  roster?: string[];
+  initialHp?: number;
+  required?: number;
+  ratio?: number;
+  priorCorrect?: number;
+  priorPossible?: number;
+  lossUsed?: Record<string, number>;
+  rewarded?: boolean;
   rules: Rules;
   hp: number;
   last?: {
@@ -98,4 +117,49 @@ export type Battle = {
     bonus: number;
     mid: Record<string, number>;
   };
+};
+export type StationTask = {
+  phase: "ready" | "working" | "review" | "scored";
+  revealed: boolean;
+  end: number;
+  now: number;
+  taskEnd?: number;
+  active?: number;
+  activeKey?: number;
+  mandatoryDone: number;
+  mandatoryTotal: number;
+  options: {
+    index: number;
+    key: number;
+    role: "challenge" | "recovery";
+    text: string;
+    status: "available" | "submitted" | "skipped" | "expired";
+  }[];
+  items?: {
+    index: number;
+    key: number;
+    role: string;
+    text: string;
+    focus?: string;
+    answer?: string;
+    explanation?: string;
+    mine?: Submission;
+  }[];
+  roster?: {
+    id: string;
+    name: string;
+    completed: number;
+    total: number;
+    pending: number;
+  }[];
+  papers?: {
+    index: number;
+    key: number;
+    text: string;
+    role: string;
+    answer?: string;
+    explanation?: string;
+    focus?: string;
+    answers: Record<string, Submission>;
+  }[];
 };

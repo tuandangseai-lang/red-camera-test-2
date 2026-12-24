@@ -1,7 +1,7 @@
 import { pack } from "./questions.ts";
 import { challenges } from "./boss-questions.ts";
 import { standard, type Game, type Item } from "./bank.ts";
-export function sample(legacy = false): Game {
+export function sample(legacy = true): Game {
   const items: Item[] = [];
   pack.forEach((set, subject) => {
     const topic = [

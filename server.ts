@@ -147,6 +147,14 @@ function sendQuiz(code: string) {
     const peer = io.sockets.sockets.get(sid);
     if (peer) {
       const v = view(q, peer.data.role, peer.data.id);
+      if (v.stationTask?.roster) {
+        const names = new Map(
+          snapshot(code)?.players.map((p) => [p.id, p.name]),
+        );
+        v.stationTask.roster.forEach(
+          (p) => (p.name = names.get(p.id) ?? p.name),
+        );
+      }
       if (q.step === "done" && !q.reviewActive) {
         const people = db
           .prepare("SELECT id,name,skin,score,length FROM players WHERE code=?")
@@ -170,13 +178,31 @@ function sendQuiz(code: string) {
   }
 }
 setInterval(() => {
-  for (const code of quiz.due()) if (quiz.expire(code)) sendQuiz(code);
+  for (const code of quiz.due()) publish(code);
 }, 250).unref();
+function impactSignature(code: string) {
+  const q = quiz.read(code);
+  return JSON.stringify([q?.station, q?.index, q?.battles[q.station]?.last]);
+}
+function emitNewImpact(code: string, before: string) {
+  const q = quiz.read(code),
+    impact = q?.battles[q.station]?.last;
+  if (
+    impact &&
+    q?.step === "result" &&
+    impactSignature(code) !== before &&
+    impact.bonus &&
+    Object.keys(impact.losses).length
+  )
+    io.to(code).emit("battle:loss", impact.mid);
+}
 function publish(code: string) {
+  const before = impactSignature(code);
+  quiz.expire(code);
+  emitNewImpact(code, before);
   const state = snapshot(code);
   if (state) io.to(code).emit("state", state);
   if (state?.phase === "playing" && !state.practice) {
-    quiz.expire(code);
     sendQuiz(code);
   }
 }
@@ -211,7 +237,7 @@ app.post(
           .all(),
       });
     if (op === "sample")
-      return void res.json({ game: sample(req.body.legacy === true) });
+      return void res.json({ game: sample(req.body.legacy !== false) });
     const existing = id ? loadGame(id) : undefined;
     if (id && !existing)
       return void res.status(404).json({ error: "Không tìm thấy bộ game." });
@@ -258,9 +284,20 @@ app.post(
       return void res
         .status(409)
         .json({ error: "Hãy mở lại phiên bản mới nhất của bộ game." });
-    const game = saved?.game ?? sample(req.body.legacy === true);
+    const game = saved?.game ?? sample(req.body.legacy !== false);
     const error = validate(game, true);
     if (error) return void res.status(400).json({ error });
+    if (
+      process.env.SE_LEGACY_FLOW !== "1" &&
+      [0, 1, 2].some(
+        (i) =>
+          game.items.filter((c) => c.subject === i && c.role === "boss")
+            .length !== 3,
+      )
+    )
+      return void res
+        .status(400)
+        .json({ error: "Mỗi trạm cần đúng 3 câu Boss trước khi tạo phòng." });
     const minutes = saved
       ? game.config.minutes
       : (req.body.minutes ?? [15, 15, 15]);
@@ -295,7 +332,13 @@ app.post(
         add.run(secret().slice(0, 16), code, name, name, i, digest(secret())),
       );
     }
-    if (req.body.practice !== true) quiz.init(code, minutes, game);
+    if (req.body.practice !== true)
+      quiz.init(
+        code,
+        minutes,
+        game,
+        process.env.SE_LEGACY_FLOW === "1" ? "legacy" : "self",
+      );
     res.json({ code, token });
   },
 );
@@ -376,12 +419,25 @@ io.on("connection", (socket) => {
     if (typeof ack !== "function") return;
     if (room(code)?.phase !== "playing" || role === "display")
       return ack("Không có quyền.");
-    if (quiz.expire(code)) sendQuiz(code);
+    const expiryBefore = impactSignature(code);
+    if (quiz.expire(code)) {
+      emitNewImpact(code, expiryBefore);
+      publish(code);
+    }
     if (!action || typeof action.op !== "string")
       return ack("Lệnh không hợp lệ.");
     let error = "";
+    const before = impactSignature(code);
     try {
-      error = quiz.apply(code, role, id, action);
+      error = quiz.apply(
+        code,
+        role,
+        id,
+        action,
+        snapshot(code)
+          ?.players.filter((p) => p.online)
+          .map((p) => p.id),
+      );
     } catch (e) {
       console.error(
         "Không thể lưu bài hoặc lệnh.",
@@ -392,13 +448,13 @@ io.on("connection", (socket) => {
       );
     }
     if (!error) {
-      if (action.op === "publish") {
-        const q = quiz.read(code)!;
-        const impact = q.battles[q.station]?.last;
-        if (impact?.bonus && Object.keys(impact.losses).length)
-          io.to(code).emit("battle:loss", impact.mid);
-      }
-      if (["grade", "publish"].includes(action.op)) publish(code);
+      emitNewImpact(code, before);
+      if (
+        ["grade", "publish", "lock", "technical", "station:score"].includes(
+          action.op,
+        )
+      )
+        publish(code);
       else sendQuiz(code);
     }
     ack(error);
@@ -416,7 +472,13 @@ io.on("connection", (socket) => {
     if (action === "start" && state.phase === "lobby") {
       if (state.players.filter((p) => p.online).length < 3)
         return reply("Cần ít nhất 3 học sinh trực tuyến.");
-      if (!quiz.read(code)) quiz.init(code, [15, 15, 15]);
+      if (!quiz.read(code))
+        quiz.init(
+          code,
+          [15, 15, 15],
+          undefined,
+          process.env.SE_LEGACY_FLOW === "1" ? "legacy" : "self",
+        );
       db.prepare("UPDATE rooms SET phase='playing',started=? WHERE code=?").run(
         Date.now(),
         code,
@@ -476,4 +538,3 @@ server.listen(port, process.env.SE_BIND || "0.0.0.0", () =>
       addresses.join(" "),
   ),
 );
-

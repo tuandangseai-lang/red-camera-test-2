@@ -56,7 +56,7 @@ async function list() {
   dirty = false;
   main.innerHTML = `<div class="bar"><div><small>THƯ VIỆN GIÁO VIÊN</small><h1>Ngân hàng câu hỏi</h1></div>${btn("new", "＋ Tạo bộ game", "primary")}</div>
  <section class="templates"><h2>Bắt đầu từ bộ mẫu</h2><p>3 trạm · 5 câu cá nhân và 3 câu Boss mỗi trạm. Thay câu hỏi và đặt luật riêng cho lớp.</p>
- <div class="bar">${btn("new", "Dùng mẫu 24 câu", "primary")}${btn("legacy", "Mẫu cũ 27 câu")}${btn("restore", "Khôi phục JSON")}</div></section>
+ <div class="bar">${btn("new", "Tạo bộ game mẫu", "primary")}${btn("restore", "Khôi phục JSON")}</div></section>
  <div class="bar"><h2>Bộ game đã lưu · ${summaries.length}</h2><a href="/host">Về Host ↗</a></div>
  <div class="games">${summaries.map((s, i) => `<section><small>PHIÊN BẢN ${s.version}</small><h3>${esc(s.name)}</h3><p>${new Date(s.updated).toLocaleString("vi-VN")}</p><div class="bar">${btn("load", "Mở bộ game", "primary", i)}${btn("clone", "Nhân bản", "", i)}${btn("delete", "Xóa", "danger", i)}</div></section>`).join("") || "<p>Chưa có bộ game đã lưu. Chọn bộ mẫu phía trên để bắt đầu.</p>"}</div>`;
 }
@@ -193,7 +193,7 @@ async function action(op: string, i: number) {
   const choice = summaries[i];
   if (op === "restore" || op === "append" || op === "replace") return pick(op);
   if (op === "new" || op === "legacy") {
-    open((await api("sample", { legacy: op === "legacy" })).game);
+    open((await api("sample", { legacy: true })).game);
     return;
   }
   if (op === "delete") {

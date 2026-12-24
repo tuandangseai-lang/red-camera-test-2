@@ -26,6 +26,7 @@ const labels = {
   correct: "Đúng lần đầu",
   wrong: "Sai",
   missed: "Bỏ lỡ",
+  technical: "Lỗi kỹ thuật · Miễn phạt",
   pending: "Chờ chấm",
 };
 function status(a: AnswerResult, recovery: boolean) {
